@@ -1,0 +1,35 @@
+appId: com.santhoshinfinityinfra.app
+---
+# Flow: Notification Center & Filtering Automation
+- launchApp:
+    clearState: false
+
+# 1. Tap on Notification bell icon in dashboard or navigation
+- tapOn:
+    text: "Notifications"
+    optional: true
+
+# 2. Verify Notification Screen header and elements
+- assertVisible: "Notifications"
+- assertVisible: "Stay updated on visits, invitations & alerts"
+
+# 3. Test filter tabs switching
+- tapOn: "Unread"
+- assertVisible: "Unread"
+
+- tapOn: "Visits"
+- assertVisible: "Visits"
+
+- tapOn: "Tenancy & Offers"
+- assertVisible: "Tenancy & Offers"
+
+- tapOn: "All"
+- assertVisible: "All"
+
+# 4. Scroll notifications list
+- scroll
+
+# 5. Mark all as read button check
+- tapOn:
+    text: "Mark all read"
+    optional: true

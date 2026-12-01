@@ -1,0 +1,6 @@
+# Copy this file to key.properties (ignored by git) and enter your Play upload key values.
+# Use a path relative to the android folder or an absolute path. Use forward slashes on Windows.
+storeFile=path/to/your-upload-key.jks
+storePassword=replace-with-keystore-password
+keyAlias=replace-with-key-alias
+keyPassword=replace-with-key-password

@@ -1,0 +1,1672 @@
+openapi: 3.1.0
+info:
+  title: PMS Tenant Onboarding API
+  version: 1.0.0
+  description: |
+    Backend contract for the complete tenant application-to-key-handover workflow.
+    This workspace contains only the mobile client; the routes and schemas below
+    are proposed requirements, not verified or implemented backend behavior.
+  x-implementation-status: backend-required
+servers:
+  - url: https://{host}/api
+    variables:
+      host:
+        default: api.example.invalid
+security:
+  - bearerAuth: []
+tags:
+  - name: Applications
+  - name: Invitations
+  - name: Onboarding
+  - name: KYC
+  - name: Agreements
+  - name: Payments
+  - name: Move-in
+  - name: Audit
+paths:
+  /tenant-applications:
+    post:
+      tags: [Applications]
+      operationId: submitTenantApplication
+      x-roles: [CUSTOMER]
+      summary: Submit an application for an owned invitation/property.
+      description: Reject duplicate active submissions with 409; enforce consent, property eligibility, and tenant ownership server-side.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicationCreate'
+      responses:
+        '201':
+          description: Application created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    get:
+      tags: [Applications]
+      operationId: listMyTenantApplications
+      x-roles: [CUSTOMER]
+      summary: List the authenticated tenant's applications.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - name: status
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Paginated applications.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /tenant-applications/{applicationId}:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      tags: [Applications]
+      operationId: getTenantApplication
+      x-roles: [CUSTOMER, ADMIN, PMS_ADMIN, STAFF]
+      summary: Read an application subject to ownership/role authorization.
+      responses:
+        '200':
+          description: Application.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Application'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/tenant-applications:
+    get:
+      tags: [Applications]
+      operationId: listAdminTenantApplications
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      responses:
+        '200':
+          description: Paginated application summaries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/tenant-applications/{applicationId}:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      tags: [Applications]
+      operationId: getAdminTenantApplication
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Application with tracker, KYC summary, and audit history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [application, tracker, kyc, history]
+                properties:
+                  application:
+                    $ref: '#/components/schemas/Application'
+                  tracker:
+                    $ref: '#/components/schemas/Onboarding'
+                  kyc:
+                    $ref: '#/components/schemas/KycSummary'
+                  history:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditEvent'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tenant-applications/admin/{applicationId}/review:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    put:
+      tags: [Applications]
+      operationId: reviewTenantApplication
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      summary: Record staff review and customer-facing correction requests.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                decision:
+                  type: string
+                  enum: [UNDER_REVIEW, CORRECTION_REQUIRED]
+                customerMessage:
+                  type: string
+                reason:
+                  type: string
+                  minLength: 1
+                verification:
+                  type: object
+                  additionalProperties:
+                    type: boolean
+                internalNotes:
+                  type: string
+      responses:
+        '200':
+          description: Review saved and audited.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /tenant-applications/admin/{applicationId}/approve:
+    post:
+      tags: [Applications]
+      operationId: approveTenantApplication
+      x-roles: [ADMIN, PMS_ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/ApplicationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+      responses:
+        '200':
+          description: Approved; create or return a secure, expiring onboarding invitation.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  application:
+                    $ref: '#/components/schemas/Application'
+                  invitation:
+                    $ref: '#/components/schemas/Invitation'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /tenant-applications/admin/{applicationId}/reject:
+    post:
+      tags: [Applications]
+      operationId: rejectTenantApplication
+      x-roles: [ADMIN, PMS_ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/ApplicationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+      responses:
+        '200':
+          description: Application rejected and decision audited.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /tenant-application-invitations:
+    post:
+      tags: [Invitations]
+      operationId: createTenantApplicationInvitation
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationCreate'
+      responses:
+        '201':
+          description: Invitation created. Return the bearer token only once; store only a hash.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /tenant-application-invitations/validate:
+    get:
+      tags: [Invitations]
+      operationId: validateTenantInvitation
+      x-roles: [CUSTOMER]
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Invitation validity, expiry and associated property summary.
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tenant-application-invitations/{invitationId}/accept:
+    parameters:
+      - name: invitationId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      tags: [Invitations]
+      operationId: acceptTenantInvitation
+      x-roles: [CUSTOMER]
+      responses:
+        '200':
+          description: Invitation accepted by its intended tenant.
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /tenant-application-invitations/accept:
+    post:
+      tags: [Invitations]
+      operationId: acceptTenantInvitationByToken
+      x-roles: [CUSTOMER]
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Invitation accepted; token is invalidated.
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/tenant-onboarding/{onboardingId}:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [Onboarding]
+      operationId: getAdminTenantOnboarding
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Full staff-visible onboarding details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Onboarding'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tenant/onboarding/{onboardingId}:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [Onboarding]
+      operationId: getTenantOnboarding
+      x-roles: [CUSTOMER, ADMIN, PMS_ADMIN, STAFF]
+      description: Tenant response must omit staff-only notes, reviewer identifiers, inventory references, and secrets.
+      responses:
+        '200':
+          description: Role-filtered onboarding tracker.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Onboarding'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /tenant/onboarding/{onboardingId}/timeline:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [Onboarding, Audit]
+      operationId: getTenantOnboardingTimeline
+      x-roles: [CUSTOMER, ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Tenant-safe timeline and outstanding tasks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Timeline'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/tenant-onboarding:
+    get:
+      tags: [Onboarding]
+      operationId: listAdminTenantOnboarding
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      parameters:
+        - name: stage
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      responses:
+        '200':
+          description: Paginated onboarding records.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+  /admin/tenant-onboarding/summary:
+    get:
+      tags: [Onboarding]
+      operationId: getAdminOnboardingSummary
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Counts grouped by application status and stage.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [totalApplications, byApplicationStatus, byStage, generatedAt]
+                properties:
+                  totalApplications:
+                    type: integer
+                  byApplicationStatus:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                  byStage:
+                    type: object
+                    additionalProperties:
+                      type: integer
+                  generatedAt:
+                    type: string
+                    format: date-time
+  /admin/tenant-onboarding/history:
+    get:
+      tags: [Audit]
+      operationId: listAdminOnboardingHistory
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      responses:
+        '200':
+          description: Paginated staff audit history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+  /admin/tenant-onboarding/{onboardingId}/history:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [Audit]
+      operationId: listApplicationHistory
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Audit history for one application.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEvent'
+  /admin/tenant-onboarding/{onboardingId}/kyc:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [KYC]
+      operationId: getAdminKycSummary
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: KYC completion and document summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KycSummary'
+  /admin/tenant-onboarding/{onboardingId}/kyc/documents:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [KYC]
+      operationId: listAdminKycDocuments
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Staff-only document details and review metadata.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KycDocumentAdmin'
+  /admin/tenant-onboarding/{applicationId}/kyc/requests:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      tags: [KYC]
+      operationId: listAdminTenantKycRequests
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: KYC requests associated with the application.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KycRequest'
+  /admin/tenant-onboarding/{applicationId}/kyc/request:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    post:
+      tags: [KYC]
+      operationId: requestTenantKyc
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documentTypes, message]
+              properties:
+                documentTypes:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items:
+                    type: string
+                    description: Server-configured document type; do not assume a country's identity rules.
+                message:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+      responses:
+        '201':
+          description: KYC request created and audit event recorded.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /admin/tenant-onboarding/{applicationId}/kyc/requests:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      tags: [KYC]
+      operationId: listTenantKycRequests
+      x-roles: [CUSTOMER, ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Role-filtered KYC requests.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KycRequest'
+  /tenant/onboarding/{applicationId}/kyc/documents:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      tags: [KYC]
+      operationId: listTenantKycDocuments
+      x-roles: [CUSTOMER]
+      responses:
+        '200':
+          description: Tenant-owned documents without internal review fields.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KycDocument'
+    post:
+      tags: [KYC]
+      operationId: uploadTenantKycDocument
+      x-roles: [CUSTOMER]
+      description: Enforce ownership, request eligibility, configured file type/size limits and malware scanning server-side.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [documentType, file]
+              properties:
+                documentType:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Upload accepted for review.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '413':
+          description: Upload exceeds configured server limit.
+  /tenant-applications/{applicationId}/kyc:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+    get:
+      tags: [KYC]
+      operationId: listTenantApplicationKycDocuments
+      x-roles: [CUSTOMER]
+      description: Compatibility route used by the current mobile client; return only tenant-owned document summaries.
+      responses:
+        '200':
+          description: Tenant-owned KYC documents.
+    post:
+      tags: [KYC]
+      operationId: uploadTenantApplicationKycDocument
+      x-roles: [CUSTOMER]
+      description: Compatibility route used by the current mobile client; enforce the same validation as the canonical onboarding route.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [documentType, file]
+              properties:
+                documentType:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Upload accepted for review.
+  /tenant/onboarding/{applicationId}/kyc/documents/{documentId}:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationId'
+      - name: documentId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    put:
+      tags: [KYC]
+      operationId: resubmitTenantKycDocument
+      x-roles: [CUSTOMER]
+      description: Replace only a document the tenant owns and staff marked for correction.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [documentType, file]
+              properties:
+                documentType:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Corrected document submitted.
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /tenant-kyc/admin/{documentId}/review:
+    parameters:
+      - name: documentId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    patch:
+      tags: [KYC]
+      operationId: reviewTenantKycDocument
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [documentStatus]
+              properties:
+                documentStatus:
+                  type: string
+                  enum: [ACCEPTED, REJECTED, CORRECTION_REQUIRED]
+                reviewReason:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Review saved and audited.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /tenant-kyc/admin/{documentId}/download:
+    get:
+      tags: [KYC]
+      operationId: downloadAdminKycDocument
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Short-lived authorized download or file stream.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /tenant-applications/kyc/{documentId}/download:
+    get:
+      tags: [KYC]
+      operationId: downloadTenantKycDocument
+      x-roles: [CUSTOMER]
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Tenant-owned short-lived authorized download or file stream.
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /tenant/onboarding/{onboardingId}/agreements:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [Agreements]
+      operationId: listTenantAgreements
+      x-roles: [CUSTOMER]
+      responses:
+        '200':
+          description: Tenant-owned agreements and signing status.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Agreement'
+  /tenant/onboarding/{onboardingId}/agreements/{agreementId}/submit:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+      - name: agreementId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      tags: [Agreements]
+      operationId: submitTenantAgreement
+      x-roles: [CUSTOMER]
+      description: Submission/upload is not a verified electronic signature. Use a configured e-sign provider for legally-significant signing.
+      responses:
+        '200':
+          description: Submission recorded for staff review.
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /tenant/onboarding/{onboardingId}/agreements/{agreementId}/signing-sessions:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+      - name: agreementId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      tags: [Agreements]
+      operationId: createAgreementSigningSession
+      x-roles: [CUSTOMER]
+      description: Requires an explicitly configured e-sign provider. The server creates the provider session; an uploaded file or checkbox is not a verified signature.
+      responses:
+        '201':
+          description: Provider signing session created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessionId, signingUrl, expiresAt]
+                properties:
+                  sessionId:
+                    type: string
+                  signingUrl:
+                    type: string
+                    format: uri
+                  expiresAt:
+                    type: string
+                    format: date-time
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /tenant/onboarding/{onboardingId}/agreements/{agreementId}/signing-status:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+      - name: agreementId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      tags: [Agreements]
+      operationId: getVerifiedAgreementSigningStatus
+      x-roles: [CUSTOMER, ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Provider-verified signature status and immutable provider audit reference.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [NOT_CONFIGURED, NOT_STARTED, SENT, SIGNED, DECLINED, EXPIRED, FAILED]
+                  provider:
+                    type: string
+                  signedAt:
+                    type: string
+                    format: date-time
+                  auditReference:
+                    type: string
+  /admin/tenant-onboarding/{onboardingId}/agreements:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    post:
+      tags: [Agreements]
+      operationId: createTenantAgreement
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      description: Create/version an agreement and record its audit history. E-sign provider integration is separate and must not be simulated.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, version]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                version:
+                  type: string
+                signingProvider:
+                  type: string
+      responses:
+        '201':
+          description: Agreement created.
+    get:
+      tags: [Agreements]
+      operationId: listAdminAgreements
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Agreement versions, review state and provider signing status.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Agreement'
+  /admin/tenant-onboarding/{onboardingId}/agreement:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [Agreements]
+      operationId: getAdminAgreementTracking
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Agreement tracking summary.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  onboardingId:
+                    type: integer
+                    format: int64
+                  applicationId:
+                    type: integer
+                    format: int64
+                  stage:
+                    type: string
+                  status:
+                    type: string
+                  message:
+                    type: string
+                  agreements:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Agreement'
+                  totalAgreements:
+                    type: integer
+  /admin/tenant-onboarding/{onboardingId}/agreements/{agreementId}/review:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+      - name: agreementId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    patch:
+      tags: [Agreements]
+      operationId: reviewTenantAgreement
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [APPROVED, VERIFIED, CORRECTION_REQUIRED, REJECTED]
+                remarks:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Review saved and audited.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /tenant/onboarding/{onboardingId}/payments:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [Payments]
+      operationId: listTenantPayments
+      x-roles: [CUSTOMER]
+      responses:
+        '200':
+          description: Authoritative itemized payment schedule.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Payment'
+  /tenant/onboarding/{onboardingId}/payments/{paymentId}/intents:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+      - name: paymentId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      tags: [Payments]
+      operationId: createPaymentIntent
+      x-roles: [CUSTOMER]
+      description: Server creates provider checkout for the tenant-owned due payment. Never trust a client redirect as proof of payment.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        '201':
+          description: Provider checkout session created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [intentId, checkoutUrl]
+                properties:
+                  intentId:
+                    type: string
+                  checkoutUrl:
+                    type: string
+                    format: uri
+                    pattern: '^https://'
+                  expiresAt:
+                    type: string
+                    format: date-time
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /tenant/onboarding/{onboardingId}/payments/{paymentId}:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+      - name: paymentId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      tags: [Payments]
+      operationId: getTenantPaymentStatus
+      x-roles: [CUSTOMER]
+      responses:
+        '200':
+          description: Current server-confirmed payment and refund status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /webhooks/payments/{provider}:
+    post:
+      tags: [Payments]
+      operationId: reconcilePaymentWebhook
+      security: []
+      x-roles: [PAYMENT_PROVIDER_SIGNATURE]
+      description: Verify provider signature/timestamp and replay protection; reconcile idempotently. Never use browser redirects to set PAID.
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Event accepted or already reconciled.
+        '401':
+          description: Invalid provider signature.
+  /admin/tenant-onboarding/{onboardingId}/move-in-checklist:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [Move-in]
+      operationId: getMoveInReadiness
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Readiness tasks and server-computed blockers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoveInChecklist'
+    patch:
+      tags: [Move-in]
+      operationId: updateMoveInReadiness
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                inspectionComplete:
+                  type: boolean
+                utilitiesReady:
+                  type: boolean
+                accessSetupComplete:
+                  type: boolean
+                appointmentConfirmed:
+                  type: boolean
+                appointmentAt:
+                  type: string
+                  format: date-time
+                taskUpdates:
+                  type: array
+                  items:
+                    type: object
+                    required: [key, complete]
+                    properties:
+                      key:
+                        type: string
+                      complete:
+                        type: boolean
+                      reason:
+                        type: string
+      responses:
+        '200':
+          description: Updated checklist and recalculated server-side blockers.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /admin/tenant-onboarding/{onboardingId}/key-handovers:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    post:
+      tags: [Move-in]
+      operationId: recordKeyHandover
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items, tenantAcknowledgementRequired]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: '#/components/schemas/KeyHandoverItem'
+                tenantAcknowledgementRequired:
+                  type: boolean
+      responses:
+        '201':
+          description: Inventory handover recorded and tenant notified.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+    get:
+      tags: [Move-in]
+      operationId: listAdminKeyHandovers
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      description: Staff-only response may include inventory references, but never access codes.
+      responses:
+        '200':
+          description: Handover inventory and acknowledgement state.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/KeyHandover'
+  /admin/tenant-onboarding/{onboardingId}/key-handovers/{handoverId}/items/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+      - name: handoverId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    patch:
+      tags: [Move-in]
+      operationId: updateKeyInventoryStatus
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      description: Record return/loss/damage status with actor and timestamp; do not expose access codes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [RETURNED, LOST, DAMAGED]
+                reason:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Inventory status updated and audited.
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /tenant/onboarding/{onboardingId}/key-handovers:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [Move-in]
+      operationId: listTenantKeyHandovers
+      x-roles: [CUSTOMER]
+      description: Response deliberately excludes inventory references and access codes.
+      responses:
+        '200':
+          description: Tenant-visible handovers awaiting acknowledgement or return.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TenantKeyHandover'
+  /tenant/onboarding/{onboardingId}/key-handovers/{handoverId}/acknowledge:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+      - name: handoverId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    post:
+      tags: [Move-in]
+      operationId: acknowledgeKeyHandover
+      x-roles: [CUSTOMER]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accepted]
+              properties:
+                accepted:
+                  type: boolean
+                remarks:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Acknowledgement/dispute recorded with actor and timestamp.
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/tenant-onboarding/{onboardingId}/complete-move-in:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    post:
+      tags: [Move-in]
+      operationId: completeTenantMoveIn
+      x-roles: [ADMIN, PMS_ADMIN]
+      description: Server must reject invalid stage transitions and enforce approved application, required accepted KYC, completed agreement, confirmed required payments, and move-in checklist/handover prerequisites.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actualMoveInDate, tenancyLinking]
+              properties:
+                actualMoveInDate:
+                  type: string
+                  format: date
+                tenancyLinking:
+                  type: object
+                  required: [propertyId, leaseStartDate, leaseEndDate]
+                  properties:
+                    propertyId:
+                      type: integer
+                    unitNumber:
+                      type: string
+                    leaseStartDate:
+                      type: string
+                      format: date
+                    leaseEndDate:
+                      type: string
+                      format: date
+      responses:
+        '200':
+          description: Move-in completed and tenancy activated.
+        '409':
+          description: Transition blocked; response includes machine-readable unmet prerequisites.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /admin/tenant-onboarding/{onboardingId}/audit:
+    parameters:
+      - $ref: '#/components/parameters/OnboardingId'
+    get:
+      tags: [Audit]
+      operationId: listOnboardingAudit
+      x-roles: [ADMIN, PMS_ADMIN, STAFF]
+      responses:
+        '200':
+          description: Immutable audit events for authorized staff.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEvent'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ApplicationId:
+      name: applicationId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    OnboardingId:
+      name: onboardingId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Sort:
+      name: sort
+      in: query
+      schema:
+        type: array
+        items:
+          type: string
+      style: form
+      explode: true
+  responses:
+    Unauthorized:
+      description: Missing or expired authentication.
+    Forbidden:
+      description: Authenticated user is not authorized for this resource/action.
+    NotFound:
+      description: Resource not found or not visible to this caller.
+    Conflict:
+      description: Duplicate request or invalid workflow transition.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    ValidationError:
+      description: Request failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+  schemas:
+    Page:
+      type: object
+      properties:
+        content:
+          type: array
+          items: {}
+        totalElements:
+          type: integer
+        totalPages:
+          type: integer
+        number:
+          type: integer
+        size:
+          type: integer
+    ApplicationCreate:
+      type: object
+      required: [propertyType, intendedMoveInDate, expectedDuration, numberOfOccupants, privacyConsentAccepted, accuracyDeclarationAccepted, privacyConsentVersion]
+      properties:
+        propertyType:
+          type: string
+          enum: [RENT, LEASE]
+        propertyId:
+          type: integer
+        invitationId:
+          type: integer
+        intendedMoveInDate:
+          type: string
+          format: date
+        expectedDuration:
+          type: string
+        numberOfOccupants:
+          type: integer
+          minimum: 1
+        privacyConsentAccepted:
+          const: true
+        accuracyDeclarationAccepted:
+          const: true
+        privacyConsentVersion:
+          type: string
+          minLength: 1
+      additionalProperties: true
+    Application:
+      allOf:
+        - $ref: '#/components/schemas/ApplicationCreate'
+        - type: object
+          properties:
+            id:
+              type: integer
+              format: int64
+            applicationStatus:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    Decision:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        customerMessage:
+          type: string
+          maxLength: 2000
+    InvitationCreate:
+      type: object
+      required: [recipientName, recipientEmail, propertyType, propertyId, invitationSource]
+      properties:
+        recipientName:
+          type: string
+        recipientEmail:
+          type: string
+          format: email
+        recipientMobile:
+          type: string
+        propertyType:
+          type: string
+          enum: [RENT, LEASE]
+        propertyId:
+          type: integer
+        propertyVisitBookingId:
+          type: [integer, 'null']
+        invitationSource:
+          type: string
+    Invitation:
+      allOf:
+        - $ref: '#/components/schemas/InvitationCreate'
+        - type: object
+          properties:
+            id:
+              type: integer
+              format: int64
+            status:
+              type: string
+            expiresAt:
+              type: string
+              format: date-time
+            token:
+              type: string
+              description: Return only at creation; never log or persist in plaintext.
+    Onboarding:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        applicationId:
+          type: integer
+          format: int64
+        currentStage:
+          type: string
+        status:
+          type: string
+        outstandingTasks:
+          type: array
+          items:
+            type: string
+    Timeline:
+      type: object
+      required: [currentStage, outstandingTasks, events]
+      properties:
+        currentStage:
+          type: string
+        outstandingTasks:
+          type: array
+          items:
+            type: string
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+    AuditEvent:
+      type: object
+      required: [id, applicationId, action, actorRole, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        applicationId:
+          type: integer
+          format: int64
+        stage:
+          type: string
+        action:
+          type: string
+        oldValue:
+          type: string
+        newValue:
+          type: string
+        reason:
+          type: string
+        actorId:
+          type: integer
+          format: int64
+        actorRole:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    KycRequest:
+      type: object
+      required: [id, documentTypes, message, status]
+      properties:
+        id:
+          type: integer
+          format: int64
+        documentTypes:
+          type: array
+          items:
+            type: string
+        message:
+          type: string
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    KycDocument:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        documentType:
+          type: string
+        status:
+          type: string
+        uploadedAt:
+          type: string
+          format: date-time
+        downloadUrl:
+          type: string
+          format: uri
+          description: Short-lived, authorized URL; never a public object-storage URL.
+    KycDocumentAdmin:
+      allOf:
+        - $ref: '#/components/schemas/KycDocument'
+        - type: object
+          properties:
+            reviewReason:
+              type: string
+            reviewedById:
+              type: integer
+              format: int64
+            reviewedByRole:
+              type: string
+            reviewedAt:
+              type: string
+              format: date-time
+    KycSummary:
+      type: object
+      properties:
+        totalDocuments:
+          type: integer
+        byStatus:
+          type: object
+          additionalProperties:
+            type: integer
+        identityAccepted:
+          type: boolean
+        addressProofAccepted:
+          type: boolean
+        complete:
+          type: boolean
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/KycDocument'
+    Agreement:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        version:
+          type: string
+        status:
+          type: string
+        signingProvider:
+          type: string
+        providerEnvelopeId:
+          type: string
+        signedAt:
+          type: string
+          format: date-time
+    Payment:
+      type: object
+      required: [id, description, amountDue, amountPaid, currency, status]
+      properties:
+        id:
+          type: integer
+          format: int64
+        description:
+          type: string
+        amountDue:
+          type: number
+          minimum: 0
+        amountPaid:
+          type: number
+          minimum: 0
+        currency:
+          type: string
+        dueDate:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [DUE, PENDING, PROCESSING, PAID, FAILED, REFUNDED]
+    MoveInChecklist:
+      type: object
+      required: [inspectionComplete, utilitiesReady, accessSetupComplete, appointmentConfirmed, tasks, blockedReasons]
+      properties:
+        inspectionComplete:
+          type: boolean
+        utilitiesReady:
+          type: boolean
+        accessSetupComplete:
+          type: boolean
+        appointmentConfirmed:
+          type: boolean
+        appointmentAt:
+          type: string
+          format: date-time
+        tasks:
+          type: array
+          items:
+            type: object
+            required: [key, label, complete]
+            properties:
+              key:
+                type: string
+              label:
+                type: string
+              complete:
+                type: boolean
+              reason:
+                type: string
+        blockedReasons:
+          type: array
+          items:
+            type: string
+    KeyHandoverItem:
+      type: object
+      required: [deviceType, quantity, inventoryReference]
+      properties:
+        deviceType:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+        inventoryReference:
+          type: string
+          description: Staff-only inventory identifier; not an access code.
+        status:
+          type: string
+          enum: [HANDED_OVER, RETURNED, LOST, DAMAGED]
+    TenantKeyHandover:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        status:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              deviceType:
+                type: string
+              quantity:
+                type: integer
+              status:
+                type: string
+    KeyHandover:
+      allOf:
+        - $ref: '#/components/schemas/TenantKeyHandover'
+        - type: object
+          properties:
+            tenantAcknowledgedAt:
+              type: string
+              format: date-time
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/KeyHandoverItem'
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+        blockers:
+          type: array
+          items:
+            type: string

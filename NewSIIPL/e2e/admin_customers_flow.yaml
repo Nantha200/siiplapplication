@@ -1,0 +1,28 @@
+appId: com.santhoshinfinityinfra.app
+---
+# Flow: Admin Customers Directory & Top Bar Notifications
+- launchApp:
+    clearState: false
+
+# 1. Verify Customers Screen Header
+- assertVisible: "Customers"
+- assertVisible: "MANAGEMENT"
+
+# 2. Verify Metric Cards
+- assertVisible: "TOTAL CUSTOMERS"
+- assertVisible: "PENDING ON THIS PAGE"
+
+# 3. Test Customer Directory Search
+- tapOn: "Search customers..."
+- inputText: "Yuvaraj"
+- assertVisible: "Yuvaraj"
+
+# 4. Clear Search
+- tapOn:
+    id: "Clear search"
+    optional: true
+
+# 5. Tap Notification Bell Icon in header
+- tapOn:
+    id: "Notifications"
+    optional: true
