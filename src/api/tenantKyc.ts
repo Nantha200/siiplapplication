@@ -148,6 +148,17 @@ export async function uploadTenantKycDocument(
 
   const rawType = String(documentType ?? '').trim();
   const upperRawType = rawType.toUpperCase();
+  const canTryAlternative = (err: any) => {
+    const status = err?.response?.status ?? err?.status;
+    const message = String(
+      err?.response?.data?.message || err?.message || '',
+    ).toLowerCase();
+    return (
+      status === 404 ||
+      status === 405 ||
+      message.includes('unsupported document type')
+    );
+  };
   const candidateTypes: string[] = [normalizedType];
   if (upperRawType && !candidateTypes.includes(upperRawType)) candidateTypes.push(upperRawType);
   if (rawType && !candidateTypes.includes(rawType)) candidateTypes.push(rawType);
@@ -191,10 +202,7 @@ export async function uploadTenantKycDocument(
         return unwrapResponse(response.data);
       } catch (err: any) {
         lastError = err;
-        const msg = String(err?.message || err?.response?.data?.message || '').toLowerCase();
-        if (msg.includes('unsupported document type') || err?.status === 404 || err?.response?.status === 404) {
-          continue;
-        }
+        if (!canTryAlternative(err)) throw err;
       }
     }
   }
@@ -218,10 +226,7 @@ export async function uploadTenantKycDocument(
         return unwrapResponse(response.data);
       } catch (err: any) {
         lastError = err;
-        const msg = String(err?.message || err?.response?.data?.message || '').toLowerCase();
-        if (msg.includes('unsupported document type') || err?.status === 404 || err?.response?.status === 404) {
-          continue;
-        }
+        if (!canTryAlternative(err)) throw err;
       }
     }
   }
@@ -241,10 +246,7 @@ export async function uploadTenantKycDocument(
         return unwrapResponse(response.data);
       } catch (err: any) {
         lastError = err;
-        const msg = String(err?.message || err?.response?.data?.message || '').toLowerCase();
-        if (msg.includes('unsupported document type') || err?.status === 404 || err?.response?.status === 404) {
-          continue;
-        }
+        if (!canTryAlternative(err)) throw err;
       }
     }
   }

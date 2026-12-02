@@ -3,6 +3,7 @@ import {
   Image,
   Keyboard,
   KeyboardAvoidingView,
+  LayoutChangeEvent,
   Modal,
   Platform,
   Pressable,
@@ -11,8 +12,10 @@ import {
   StyleSheet,
   TextInput,
   TextInputInstance,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
@@ -34,12 +37,23 @@ type Route = RouteProp<RootStackParamList, 'AuthPortal'>;
 export function AuthPortalScreen() {
   const nav = useNavigation<Nav>();
   const route = useRoute<Route>();
+  const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const returnScreen = route.params?.returnScreen;
   const scrollRef = useRef<ScrollViewInstance>(null);
   const passwordInputRef = useRef<TextInputInstance>(null);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusedScrollYRef = useRef<number | null>(null);
   const [keyboardSpace, setKeyboardSpace] = useState(0);
+  const baseContainerHeightRef = useRef(0);
+  const [containerHeight, setContainerHeight] = useState(0);
+  const cardTopYRef = useRef(0);
+  const inputYMapRef = useRef<Record<string, number>>({});
+  const pendingFocusFieldRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    baseContainerHeightRef.current = 0;
+  }, [windowWidth]);
 
   const scrollToForm = (y: number) => {
     focusedScrollYRef.current = y;
@@ -67,6 +81,7 @@ export function AuthPortalScreen() {
     const hideSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
       () => {
+        pendingFocusFieldRef.current = null;
         setKeyboardSpace(0);
         focusedScrollYRef.current = null;
       },
@@ -78,6 +93,50 @@ export function AuthPortalScreen() {
       hideSub.remove();
     };
   }, []);
+
+  const handleContainerLayout = (e: LayoutChangeEvent) => {
+    const h = e.nativeEvent.layout.height;
+    if (h <= 0) return;
+    if (keyboardSpace === 0) {
+      baseContainerHeightRef.current = Math.max(baseContainerHeightRef.current, h);
+    }
+    setContainerHeight(h);
+  };
+
+  // On Android 15+ (edge-to-edge / targetSdk 35+), adjustResize does not shrink
+  // the window height when the IME opens; compute only the unshrunk overlap so
+  // both edge-to-edge and legacy adjustResize devices scroll cleanly above the keyboard.
+  const windowShrink =
+    baseContainerHeightRef.current > 0 && containerHeight > 0
+      ? Math.max(0, baseContainerHeightRef.current - containerHeight)
+      : 0;
+  const androidKeyboardPadding =
+    Platform.OS === 'android' && keyboardSpace > 0
+      ? Math.max(0, keyboardSpace - windowShrink)
+      : 0;
+
+  const scrollFieldIntoView = (fieldKey: string) => {
+    const fieldOffset = inputYMapRef.current[fieldKey];
+    if (fieldOffset === undefined) return;
+    const targetY = Math.max(0, cardTopYRef.current + fieldOffset - 80);
+    scrollRef.current?.scrollTo({ y: targetY, animated: true });
+  };
+
+  const handleInputFocus = (fieldKey: string) => {
+    pendingFocusFieldRef.current = fieldKey;
+    scrollFieldIntoView(fieldKey);
+  };
+
+  useEffect(() => {
+    if (keyboardSpace > 0 && pendingFocusFieldRef.current) {
+      const fieldKey = pendingFocusFieldRef.current;
+      pendingFocusFieldRef.current = null;
+      const timer = setTimeout(() => {
+        scrollFieldIntoView(fieldKey);
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [keyboardSpace, androidKeyboardPadding]);
 
   // Active Tab: 'login' | 'register'
   const isRegisterRoute = route.name?.toLowerCase().includes('register');

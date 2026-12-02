@@ -112,46 +112,52 @@ export async function getTenantOnboardingTimeline(
         id: (event.id as string | number) ?? Math.random(),
         stage: String(event.stage ?? 'ONBOARDING'),
         action: String(event.action ?? 'UPDATED'),
-        createdAt: String(event.createdAt ?? new Date().toISOString()),
+        createdAt: String(event.createdAt ?? ''),
         ...(typeof event.message === 'string' ? { message: event.message } : {}),
         ...(typeof event.status === 'string' ? { status: event.status } : {}),
       })),
     };
   } catch (primaryErr) {
     // Official fallback endpoints per Postman API Reference: /history and /onboarding
-    try {
-      const [historyRes, trackerRes] = await Promise.all([
-        apiGet<unknown>(`/tenant/onboarding/${id}/history`).catch(() => null),
-        apiGet<unknown>(`/tenant/onboarding/${id}`).catch(() => null),
-      ]);
-      const historyList = unwrap(historyRes);
-      const rawEvents = Array.isArray(historyList)
-        ? historyList
-        : (historyList && typeof historyList === 'object' && Array.isArray((historyList as any).items))
-        ? (historyList as any).items
-        : [];
-      const trackerObj = (unwrap(trackerRes) ?? {}) as Record<string, unknown>;
-      const currentStage = String(trackerObj.currentStage ?? trackerObj.stage ?? 'PAYMENTS');
-      const nextAction = trackerObj.nextAction ? [String(trackerObj.nextAction)] : [];
-      return {
-        currentStage,
-        outstandingTasks: nextAction,
-        events: rawEvents.map((evt: any, idx: number) => ({
-          id: evt.id ?? idx + 1,
-          stage: String(evt.stage ?? evt.category ?? 'ONBOARDING'),
-          action: String(evt.action ?? evt.type ?? 'EVENT'),
-          createdAt: String(evt.createdAt ?? evt.timestamp ?? new Date().toISOString()),
-          message: evt.message ?? evt.description ?? evt.notes,
-          status: evt.status,
-        })),
-      };
-    } catch {
-      return {
-        currentStage: 'PAYMENTS',
-        outstandingTasks: [],
-        events: [],
-      };
+    const [historyRes, trackerRes] = await Promise.all([
+      apiGet<unknown>(`/tenant/onboarding/${id}/history`).catch(() => null),
+      apiGet<unknown>(`/tenant/onboarding/${id}`).catch(() => null),
+    ]);
+    if (historyRes === null && trackerRes === null) {
+      throw primaryErr;
     }
+    const historyList = unwrap(historyRes);
+    const rawEvents = Array.isArray(historyList)
+      ? historyList
+      : (historyList && typeof historyList === 'object' && Array.isArray((historyList as any).items))
+      ? (historyList as any).items
+      : [];
+    const trackerObj = (unwrap(trackerRes) ?? {}) as Record<string, unknown>;
+    const lastEvent = rawEvents.length > 0 ? rawEvents[rawEvents.length - 1] : undefined;
+    const currentStage = String(
+      trackerObj.currentStage ??
+      trackerObj.stage ??
+      lastEvent?.stage ??
+      lastEvent?.category ??
+      'UNKNOWN',
+    );
+    const nextAction = trackerObj.nextAction
+      ? [String(trackerObj.nextAction)]
+      : trackerRes === null
+        ? ['Current onboarding tasks could not be loaded.']
+        : [];
+    return {
+      currentStage,
+      outstandingTasks: nextAction,
+      events: rawEvents.map((evt: any, idx: number) => ({
+        id: evt.id ?? idx + 1,
+        stage: String(evt.stage ?? evt.category ?? 'UNKNOWN'),
+        action: String(evt.action ?? evt.type ?? 'UNKNOWN'),
+        createdAt: String(evt.createdAt ?? evt.timestamp ?? ''),
+        message: evt.message ?? evt.description ?? evt.notes,
+        status: evt.status,
+      })),
+    };
   }
 }
 

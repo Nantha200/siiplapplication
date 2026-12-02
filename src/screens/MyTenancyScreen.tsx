@@ -96,7 +96,6 @@ import {
   type TenantKeyHandover,
   type TenantPayment,
 } from '../api/tenantWorkflow';
-import { tenantPaymentStore } from '../utils/tenantPaymentStore';
 import { getTenantSafeDisplayFields } from '../utils/tenantSafeDisplay';
 import type { UserProfile } from '../types/auth';
 import type { RentProperty } from '../types/api';
@@ -832,12 +831,6 @@ export function MyTenancyScreen() {
     });
     return () => subscription.remove();
   }, [activeSection, loadPayments]);
-
-  useEffect(() => {
-    return tenantPaymentStore.subscribe(() => {
-      void loadPayments();
-    });
-  }, [loadPayments]);
 
   const loadOperationLists = useCallback(async (onboardingId?: number | string) => {
     if (!onboardingId) {
@@ -3173,27 +3166,11 @@ export function MyTenancyScreen() {
                   const hasPayments = tenantPayments.length > 0 || rentPayments.length > 0;
                   const depositComplete = tenantPayments.length > 0 && tenantPayments.every(p => {
                     const s = p.status.toUpperCase();
-                    const entryIdStr = String(p.entryId || p.id || '');
-                    const isStoreCleared =
-                      tenantPaymentStore.isPaymentCleared(entryIdStr) ||
-                      tenantPaymentStore.isPaymentCleared(effectiveOnboardingId) ||
-                      tenantPaymentStore.isPaymentCleared(user?.onboardingId);
-                    return s === 'PAID' || s === 'CLEARED' || s === 'COMPLETED' || s === 'SETTLED' || s === 'COLLECTED' || isStoreCleared;
+                    return s === 'PAID' || s === 'CLEARED' || s === 'COMPLETED' || s === 'SETTLED' || s === 'COLLECTED';
                   });
                   const rentComplete = rentPayments.length === 0 || (rentPayments as DataRecord[]).every(r => {
                     const s = String(r.status ?? '').toUpperCase();
-                    const rId = String(r.id ?? r.rentPaymentId ?? '');
-                    const isStoreRentCleared =
-                      tenantPaymentStore.isPaymentCleared(rId) ||
-                      tenantPaymentStore.isPaymentCleared(`rent-${rId}`) ||
-                      tenantPaymentStore.isPaymentCleared(effectiveOnboardingId) ||
-                      tenantPaymentStore.isPaymentCleared(user?.onboardingId);
-                    const details =
-                      tenantPaymentStore.getClearedDetails(rId) ||
-                      tenantPaymentStore.getClearedDetails(effectiveOnboardingId) ||
-                      tenantPaymentStore.getClearedDetails(user?.onboardingId);
-                    const isPaidInStore = Boolean(details?.rentPaid || details?.paymentsCleared);
-                    return s === 'PAID' || s === 'CLEARED' || s === 'COMPLETED' || s === 'SETTLED' || s === 'COLLECTED' || isStoreRentCleared || isPaidInStore;
+                    return s === 'PAID' || s === 'CLEARED' || s === 'COMPLETED' || s === 'SETTLED' || s === 'COLLECTED';
                   });
                   const allPaid = hasPayments && depositComplete && rentComplete;
 
@@ -3247,18 +3224,11 @@ export function MyTenancyScreen() {
                   const paymentId = String(payment.id);
                   const paymentStatus = payment.status.toUpperCase();
                   const isCash = String(payment.collectionMethod ?? '').toUpperCase() === 'CASH';
-                  const entryIdStr = String(payment.entryId || payment.id || '');
-                  const isStoreCleared =
-                    tenantPaymentStore.isPaymentCleared(entryIdStr) ||
-                    tenantPaymentStore.isPaymentCleared(paymentId) ||
-                    tenantPaymentStore.isPaymentCleared(effectiveOnboardingId) ||
-                    tenantPaymentStore.isPaymentCleared(user?.onboardingId);
                   const isPaid =
                     paymentStatus === 'PAID' ||
                     paymentStatus === 'CLEARED' ||
                     paymentStatus === 'COLLECTED' ||
-                    paymentStatus === 'SETTLED' ||
-                    isStoreCleared;
+                    paymentStatus === 'SETTLED';
                   const canPay = !isCash && !isPaid && (paymentStatus === 'DUE' || paymentStatus === 'FAILED' || paymentStatus === 'PENDING');
                   return (
                     <View key={paymentId} style={styles.recordCard}>
@@ -3318,17 +3288,6 @@ export function MyTenancyScreen() {
                     {(rentPayments as DataRecord[]).map((rent: DataRecord) => {
                       const rentId = String(rent.id ?? rent.rentPaymentId ?? '');
                       const rawRentStatus = String(rent.status ?? '').toUpperCase();
-                      const isStoreRentCleared =
-                        tenantPaymentStore.isPaymentCleared(rentId) ||
-                        tenantPaymentStore.isPaymentCleared(`rent-${rentId}`) ||
-                        tenantPaymentStore.isPaymentCleared(effectiveOnboardingId) ||
-                        tenantPaymentStore.isPaymentCleared(user?.onboardingId) ||
-                        tenantPaymentStore.isPaymentCleared(user?.applicationId);
-                      const storeDetails =
-                        tenantPaymentStore.getClearedDetails(rentId) ||
-                        tenantPaymentStore.getClearedDetails(effectiveOnboardingId) ||
-                        tenantPaymentStore.getClearedDetails(user?.onboardingId);
-                      const isStoreRentPaid = Boolean(storeDetails?.rentPaid || storeDetails?.paymentsCleared);
 
                       const isCashPaidInSchedule = tenantPayments.some(p => {
                         const isR = String(p.description ?? (p as any).type ?? '').toLowerCase().includes('rent');
@@ -3341,9 +3300,7 @@ export function MyTenancyScreen() {
                         rawRentStatus === 'CLEARED' ||
                         rawRentStatus === 'COLLECTED' ||
                         rawRentStatus === 'SETTLED' ||
-                        isCashPaidInSchedule ||
-                        isStoreRentCleared ||
-                        isStoreRentPaid;
+                        isCashPaidInSchedule;
                       const rentStatus = rentPaid ? 'PAID' : rawRentStatus;
                       const canPayRent = !rentPaid && ['DUE', 'OVERDUE', 'FAILED', 'PENDING'].includes(rentStatus);
                       const isCashRent = String(rent.collectionMethod ?? '').toUpperCase() === 'CASH';
@@ -3401,40 +3358,9 @@ export function MyTenancyScreen() {
                                   style={{ paddingVertical: 4, paddingHorizontal: 12, borderColor: '#16834A' }}
                                   onPress={() => { void loadPayments(); }}
                                 />
-                                <Button
-                                  label="Paid in Cash at Office"
-                                  variant="outline"
-                                  fullWidth={false}
-                                  style={{ paddingVertical: 4, paddingHorizontal: 12, borderColor: '#0284C7' }}
-                                  onPress={() => {
-                                    Alert.alert(
-                                      'Confirm In-Office Cash Payment',
-                                      `Did you pay ₹${Number(rent.amountDue ?? rent.amount ?? 0).toLocaleString()} for Rent #${rentId} in cash at the PMS office?`,
-                                      [
-                                        { text: 'Cancel', style: 'cancel' },
-                                        {
-                                          text: 'Yes, Paid in Cash',
-                                          onPress: () => {
-                                            tenantPaymentStore.markPaymentCleared([
-                                              rentId,
-                                              `rent-${rentId}`,
-                                              effectiveOnboardingId,
-                                              user?.onboardingId,
-                                              user?.applicationId,
-                                            ], {
-                                              rentPaid: true,
-                                              paymentsCleared: true,
-                                              paymentStatus: 'PAID',
-                                              rentStatus: 'PAID',
-                                            });
-                                            void loadPayments();
-                                            Alert.alert('Payment Recorded', 'Your in-office cash payment is registered. Status is updated to Paid.');
-                                          },
-                                        },
-                                      ],
-                                    );
-                                  }}
-                                />
+                                <AppText variant="caption" color={colors.muted}>
+                                  Cash payments must be recorded by property management. Refresh status after staff confirms collection.
+                                </AppText>
                               </View>
                             </>
                           )}

@@ -1,5 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, Modal, Platform, Pressable, RefreshControl, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  Alert,
+  Modal,
+  Platform,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -31,7 +40,10 @@ import { addPmsPropertyInterestFollowup } from '../api/pmsAdmin';
 import { getPropertyVisitCounts } from '../api/pmsVisits';
 import { pmsVisitNotificationBus } from '../utils/pmsVisitNotificationBus';
 import { AdminModuleScreen } from '../screens/AdminScreens';
-import { AdminDashboardScreen, StaffDashboardScreen } from '../screens/PmsDashboardScreen';
+import {
+  AdminDashboardScreen,
+  StaffDashboardScreen,
+} from '../screens/PmsDashboardScreen';
 import { VisitManagementScreen } from '../screens/VisitManagementScreen';
 import { useAsync } from '../hooks/useAsync';
 import { colors, spacing } from '../theme';
@@ -57,7 +69,10 @@ function useResponsiveTabOptions() {
     headerShown: false,
     tabBarActiveTintColor: pmsAdminColors.primary,
     tabBarInactiveTintColor: '#718096',
-    tabBarLabelStyle: { fontSize: width < 360 ? 8 : width < 400 ? 9 : 10, fontWeight: '700' as const },
+    tabBarLabelStyle: {
+      fontSize: width < 360 ? 8 : width < 400 ? 9 : 10,
+      fontWeight: '700' as const,
+    },
     tabBarItemStyle: { paddingHorizontal: 1 },
     tabBarStyle: {
       height: 54 + bottomPadding,
@@ -75,7 +90,9 @@ function useResponsiveTabOptions() {
 }
 
 function tabIcon(name: React.ComponentProps<typeof Icon>['name']) {
-  return ({ color }: { color: string }) => <Icon name={name} size={20} color={color} />;
+  return ({ color }: { color: string }) => (
+    <Icon name={name} size={20} color={color} />
+  );
 }
 
 function AdminRentTab() {
@@ -90,15 +107,33 @@ function AdminTenantsTab() {
   return <AdminModuleScreen moduleName="AdminTenants" />;
 }
 
-function AdminVisitsTab({ route }: { route?: { params?: { search?: string; customerName?: string; bookingId?: string | number; visitId?: string | number } } }) {
+function AdminVisitsTab({
+  route,
+}: {
+  route?: {
+    params?: {
+      search?: string;
+      customerName?: string;
+      bookingId?: string | number;
+      visitId?: string | number;
+    };
+  };
+}) {
   const navigation = useNavigation<RootNav>();
   return (
     <VisitManagementScreen
       role="ADMIN"
-      initialSearch={route?.params?.search ?? route?.params?.customerName ?? (route?.params?.bookingId ? String(route?.params?.bookingId) : undefined)}
+      initialSearch={
+        route?.params?.search ??
+        route?.params?.customerName ??
+        (route?.params?.bookingId
+          ? String(route?.params?.bookingId)
+          : undefined)
+      }
       initialVisitId={route?.params?.visitId ?? route?.params?.bookingId}
       onInviteTenant={(prefill?: VisitInvitationPrefill) =>
-        navigation.navigate('AdminInvitations', prefill)}
+        navigation.navigate('AdminInvitations', prefill)
+      }
     />
   );
 }
@@ -154,7 +189,11 @@ function AdminMoreTab() {
     setSavingPassword(true);
     setPasswordError(null);
     try {
-      await changeAdminPassword({ currentPassword, newPassword, confirmPassword });
+      await changeAdminPassword({
+        currentPassword,
+        newPassword,
+        confirmPassword,
+      });
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -186,26 +225,90 @@ function AdminMoreTab() {
     } finally {
       navigation.reset({
         index: 0,
-        routes: [{ name: 'AuthPortal', params: { role: 'ADMIN', initialTab: 'login' } }],
+        routes: [
+          {
+            name: 'AuthPortal',
+            params: { role: 'ADMIN', initialTab: 'login' },
+          },
+        ],
       });
     }
   };
 
-  const lifecycleLinks: { title: string; subtitle: string; screen: keyof RootStackParamList; icon: React.ComponentProps<typeof Icon>['name'] }[] = [
-    { title: 'Tenant Applications', subtitle: 'Review, approve, or reject applications', screen: 'AdminApplications', icon: 'fileText' },
-    { title: 'Tenant Onboarding', subtitle: 'Active tenant lifecycle & moves', screen: 'AdminTenants', icon: 'layers' },
-    { title: 'KYC Verifications', subtitle: 'Document & identity checks', screen: 'AdminKyc', icon: 'shield' },
-    { title: 'Lease Agreements', subtitle: 'Digital lease contracts', screen: 'AdminAgreements', icon: 'fileText' },
-    { title: 'Rent & Payments', subtitle: 'Invoices, dues & collections', screen: 'AdminPayments', icon: 'creditCard' },
-    { title: 'Move-In Verification', subtitle: 'Handover & move-in checklists', screen: 'AdminMoveIn', icon: 'key' },
+  const lifecycleLinks: {
+    title: string;
+    subtitle: string;
+    screen: keyof RootStackParamList;
+    icon: React.ComponentProps<typeof Icon>['name'];
+  }[] = [
+    {
+      title: 'Tenant Applications',
+      subtitle: 'Review, approve, or reject applications',
+      screen: 'AdminApplications',
+      icon: 'fileText',
+    },
+    {
+      title: 'Tenant Onboarding',
+      subtitle: 'Active tenant lifecycle & moves',
+      screen: 'AdminTenants',
+      icon: 'layers',
+    },
+    {
+      title: 'KYC Verifications',
+      subtitle: 'Document & identity checks',
+      screen: 'AdminKyc',
+      icon: 'shield',
+    },
+    {
+      title: 'Lease Agreements',
+      subtitle: 'Digital lease contracts',
+      screen: 'AdminAgreements',
+      icon: 'fileText',
+    },
+    {
+      title: 'Rent & Payments',
+      subtitle: 'Invoices, dues & collections',
+      screen: 'AdminPayments',
+      icon: 'creditCard',
+    },
+    {
+      title: 'Move-In Verification',
+      subtitle: 'Handover & move-in checklists',
+      screen: 'AdminMoveIn',
+      icon: 'key',
+    },
   ];
 
-  const managementLinks: { title: string; subtitle: string; screen: keyof RootStackParamList; icon: React.ComponentProps<typeof Icon>['name'] }[] = [
-    { title: 'Staff Management', subtitle: 'Staff accounts and access permissions', screen: 'AdminStaff', icon: 'users' },
-    { title: 'Visits', subtitle: 'Upcoming and recent property visits', screen: 'AdminVisits', icon: 'calendar' },
+  const managementLinks: {
+    title: string;
+    subtitle: string;
+    screen: keyof RootStackParamList;
+    icon: React.ComponentProps<typeof Icon>['name'];
+  }[] = [
+    {
+      title: 'Staff Management',
+      subtitle: 'Staff accounts and access permissions',
+      screen: 'AdminStaff',
+      icon: 'users',
+    },
+    {
+      title: 'Visits',
+      subtitle: 'Upcoming and recent property visits',
+      screen: 'AdminVisits',
+      icon: 'calendar',
+    },
+    {
+      title: 'Customer Viewing Tracker',
+      subtitle: 'Review customer viewing, search, and visit activity',
+      screen: 'AdminCustomerViewingTracker',
+      icon: 'eye',
+    },
   ];
 
-  const initial = (profileName || profile?.name || 'A').trim().charAt(0).toUpperCase();
+  const initial = (profileName || profile?.name || 'A')
+    .trim()
+    .charAt(0)
+    .toUpperCase();
 
   return (
     <Screen
@@ -213,13 +316,18 @@ function AdminMoreTab() {
       contentContainerStyle={{
         paddingTop: Math.max(insets.top, 12),
         paddingBottom: Math.max(insets.bottom + 90, 150),
-      }}>
+      }}
+    >
       <View style={styles.moreHeaderWrap}>
         <View style={styles.moreHeaderIcon}>
           <Icon name="menu" size={20} color={colors.white} />
         </View>
         <View style={styles.moreHeaderCopy}>
-          <AppText variant="h2" color={pmsAdminColors.primary} style={styles.moreHeaderTitle}>
+          <AppText
+            variant="h2"
+            color={pmsAdminColors.primary}
+            style={styles.moreHeaderTitle}
+          >
             More Options
           </AppText>
           <AppText variant="caption" color={colors.muted} numberOfLines={1}>
@@ -232,17 +340,28 @@ function AdminMoreTab() {
       <Card style={styles.profileHeaderCard}>
         <View style={styles.profileHeaderRow}>
           <View style={styles.profileAvatarCircle}>
-            <AppText variant="h2" color="#FFFFFF">{initial}</AppText>
+            <AppText variant="h2" color="#FFFFFF">
+              {initial}
+            </AppText>
           </View>
           <View style={styles.profileHeaderInfo}>
             <AppText variant="h3" color={colors.ink} numberOfLines={1}>
               {profileName || profile?.name || 'Administrator'}
             </AppText>
-            <AppText variant="caption" color={colors.muted} numberOfLines={1} ellipsizeMode="middle">
+            <AppText
+              variant="caption"
+              color={colors.muted}
+              numberOfLines={1}
+              ellipsizeMode="middle"
+            >
               {profileEmail || profile?.email || 'Admin account'}
             </AppText>
             <View style={styles.roleBadge}>
-              <AppText variant="caption" color={pmsAdminColors.primary} style={styles.roleBadgeText}>
+              <AppText
+                variant="caption"
+                color={pmsAdminColors.primary}
+                style={styles.roleBadgeText}
+              >
                 {profile?.role ?? 'ADMINISTRATOR'}
               </AppText>
             </View>
@@ -252,30 +371,52 @@ function AdminMoreTab() {
         <View style={styles.profileActionsRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={showEditProfile ? 'Close edit profile' : 'Edit profile'}
+            accessibilityLabel={
+              showEditProfile ? 'Close edit profile' : 'Edit profile'
+            }
             onPress={() => setShowEditProfile(prev => !prev)}
-            style={[styles.profileActionButton, showEditProfile && styles.profileActionButtonActive]}>
-            <Icon name="edit" size={14} color={showEditProfile ? '#FFFFFF' : pmsAdminColors.primary} />
+            style={[
+              styles.profileActionButton,
+              showEditProfile && styles.profileActionButtonActive,
+            ]}
+          >
+            <Icon
+              name="edit"
+              size={14}
+              color={showEditProfile ? '#FFFFFF' : pmsAdminColors.primary}
+            />
             <AppText
               variant="caption"
               color={showEditProfile ? '#FFFFFF' : pmsAdminColors.primary}
               numberOfLines={1}
-              style={styles.actionBtnText}>
+              style={styles.actionBtnText}
+            >
               {showEditProfile ? 'Close Edit' : 'Edit Profile'}
             </AppText>
           </Pressable>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={showChangePassword ? 'Close security' : 'Change password'}
+            accessibilityLabel={
+              showChangePassword ? 'Close security' : 'Change password'
+            }
             onPress={() => setShowChangePassword(prev => !prev)}
-            style={[styles.profileActionButton, showChangePassword && styles.profileActionButtonActive]}>
-            <Icon name="lock" size={14} color={showChangePassword ? '#FFFFFF' : pmsAdminColors.primary} />
+            style={[
+              styles.profileActionButton,
+              showChangePassword && styles.profileActionButtonActive,
+            ]}
+          >
+            <Icon
+              name="lock"
+              size={14}
+              color={showChangePassword ? '#FFFFFF' : pmsAdminColors.primary}
+            />
             <AppText
               variant="caption"
               color={showChangePassword ? '#FFFFFF' : pmsAdminColors.primary}
               numberOfLines={1}
-              style={styles.actionBtnText}>
+              style={styles.actionBtnText}
+            >
               {showChangePassword ? 'Close Security' : 'Change Password'}
             </AppText>
           </Pressable>
@@ -285,11 +426,30 @@ function AdminMoreTab() {
       {/* Collapsible Edit Profile Form */}
       {showEditProfile && (
         <Card style={styles.accountCard}>
-          <SectionHeader title="Edit Profile" subtitle="Update your admin contact information" />
-          {profileError ? <AppText color={colors.error}>{profileError}</AppText> : null}
-          <TextField label="Full name" value={profileName} onChangeText={setProfileName} />
-          <TextField label="Email" value={profileEmail} onChangeText={setProfileEmail} keyboardType="email-address" />
-          <TextField label="Mobile number" value={profilePhone} onChangeText={setProfilePhone} keyboardType="phone-pad" />
+          <SectionHeader
+            title="Edit Profile"
+            subtitle="Update your admin contact information"
+          />
+          {profileError ? (
+            <AppText color={colors.error}>{profileError}</AppText>
+          ) : null}
+          <TextField
+            label="Full name"
+            value={profileName}
+            onChangeText={setProfileName}
+          />
+          <TextField
+            label="Email"
+            value={profileEmail}
+            onChangeText={setProfileEmail}
+            keyboardType="email-address"
+          />
+          <TextField
+            label="Mobile number"
+            value={profilePhone}
+            onChangeText={setProfilePhone}
+            keyboardType="phone-pad"
+          />
           <View style={styles.formButtonRow}>
             <Button
               label={savingProfile ? 'Saving…' : 'Save Changes'}
@@ -314,11 +474,31 @@ function AdminMoreTab() {
       {/* Collapsible Change Password Form */}
       {showChangePassword && (
         <Card style={styles.accountCard}>
-          <SectionHeader title="Security" subtitle="Update your account password" />
-          <TextField label="Current password" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry />
-          <TextField label="New password" value={newPassword} onChangeText={setNewPassword} secureTextEntry />
-          <TextField label="Confirm new password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry />
-          {passwordError ? <AppText color={colors.error}>{passwordError}</AppText> : null}
+          <SectionHeader
+            title="Security"
+            subtitle="Update your account password"
+          />
+          <TextField
+            label="Current password"
+            value={currentPassword}
+            onChangeText={setCurrentPassword}
+            secureTextEntry
+          />
+          <TextField
+            label="New password"
+            value={newPassword}
+            onChangeText={setNewPassword}
+            secureTextEntry
+          />
+          <TextField
+            label="Confirm new password"
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
+            secureTextEntry
+          />
+          {passwordError ? (
+            <AppText color={colors.error}>{passwordError}</AppText>
+          ) : null}
           <View style={styles.formButtonRow}>
             <Button
               label={savingPassword ? 'Updating…' : 'Update Password'}
@@ -342,7 +522,11 @@ function AdminMoreTab() {
 
       {/* Tenancy Lifecycle Section */}
       <View style={styles.sectionHeaderWrap}>
-        <AppText variant="label" color={pmsAdminColors.primary} style={styles.sectionCategoryTitle}>
+        <AppText
+          variant="label"
+          color={pmsAdminColors.primary}
+          style={styles.sectionCategoryTitle}
+        >
           TENANCY LIFECYCLE
         </AppText>
       </View>
@@ -351,7 +535,8 @@ function AdminMoreTab() {
           key={link.title}
           style={styles.linkCard}
           onPress={() => navigation.navigate(link.screen as never)}
-          accessibilityLabel={`Open ${link.title}`}>
+          accessibilityLabel={`Open ${link.title}`}
+        >
           <View style={styles.linkIconCircle}>
             <Icon name={link.icon} size={18} color={pmsAdminColors.primary} />
           </View>
@@ -362,7 +547,11 @@ function AdminMoreTab() {
 
       {/* Management & Portfolio Section */}
       <View style={styles.sectionHeaderWrap}>
-        <AppText variant="label" color={pmsAdminColors.primary} style={styles.sectionCategoryTitle}>
+        <AppText
+          variant="label"
+          color={pmsAdminColors.primary}
+          style={styles.sectionCategoryTitle}
+        >
           MANAGEMENT & PORTFOLIO
         </AppText>
       </View>
@@ -371,7 +560,8 @@ function AdminMoreTab() {
           key={link.title}
           style={styles.linkCard}
           onPress={() => navigation.navigate(link.screen as never)}
-          accessibilityLabel={`Open ${link.title}`}>
+          accessibilityLabel={`Open ${link.title}`}
+        >
           <View style={styles.linkIconCircle}>
             <Icon name={link.icon} size={18} color={pmsAdminColors.primary} />
           </View>
@@ -381,27 +571,56 @@ function AdminMoreTab() {
       ))}
 
       {/* Sign Out Card */}
-      <Card style={styles.logoutCard} onPress={confirmSignOut} accessibilityLabel="Sign out">
+      <Card
+        style={styles.logoutCard}
+        onPress={confirmSignOut}
+        accessibilityLabel="Sign out"
+      >
         <View style={styles.logoutIconCircle}>
           <Icon name="logOut" size={18} color="#DC2626" />
         </View>
-        <ViewCopy title="Sign out" subtitle="End this Admin session safely" titleColor="#DC2626" />
+        <ViewCopy
+          title="Sign out"
+          subtitle="End this Admin session safely"
+          titleColor="#DC2626"
+        />
         <Icon name="chevronRight" size={16} color="#F87171" />
       </Card>
     </Screen>
   );
 }
 
-function ViewCopy({ title, subtitle, titleColor }: { title: string; subtitle: string; titleColor?: string }) {
+function ViewCopy({
+  title,
+  subtitle,
+  titleColor,
+}: {
+  title: string;
+  subtitle: string;
+  titleColor?: string;
+}) {
   return (
     <View style={styles.linkCopy}>
-      <AppText variant="label" color={titleColor} numberOfLines={1}>{title}</AppText>
-      <AppText variant="caption" color={colors.muted} numberOfLines={1} ellipsizeMode="tail">{subtitle}</AppText>
+      <AppText variant="label" color={titleColor} numberOfLines={1}>
+        {title}
+      </AppText>
+      <AppText
+        variant="caption"
+        color={colors.muted}
+        numberOfLines={1}
+        ellipsizeMode="tail"
+      >
+        {subtitle}
+      </AppText>
     </View>
   );
 }
 
-function StaffRecordsTab({ kind }: { kind: 'followups' | 'visits' | 'properties' }) {
+function StaffRecordsTab({
+  kind,
+}: {
+  kind: 'followups' | 'visits' | 'properties';
+}) {
   const insets = useSafeAreaInsets();
   const allowed = hasPmsRole(sessionStore.getUser()?.role, 'STAFF');
   const loader = () => {
@@ -411,7 +630,9 @@ function StaffRecordsTab({ kind }: { kind: 'followups' | 'visits' | 'properties'
     return Promise.resolve([] as DashboardRecords);
   };
   const { data, error, loading, reload } = useAsync(loader, [allowed, kind]);
-  const [selectedLead, setSelectedLead] = React.useState<DashboardRecords[number] | null>(null);
+  const [selectedLead, setSelectedLead] = React.useState<
+    DashboardRecords[number] | null
+  >(null);
   const [followupStatus, setFollowupStatus] = React.useState('');
   const [followupNote, setFollowupNote] = React.useState('');
   const [nextFollowupAt, setNextFollowupAt] = React.useState('');
@@ -428,11 +649,16 @@ function StaffRecordsTab({ kind }: { kind: 'followups' | 'visits' | 'properties'
 
   const saveFollowup = async () => {
     if (!hasPmsRole(sessionStore.getUser()?.role, 'STAFF')) {
-      setFollowupError('Staff access is required to update assigned follow-ups.');
+      setFollowupError(
+        'Staff access is required to update assigned follow-ups.',
+      );
       return;
     }
     if (!selectedLead) return;
-    const interestId = selectedLead.interestId ?? selectedLead.propertyInterestId ?? selectedLead.id;
+    const interestId =
+      selectedLead.interestId ??
+      selectedLead.propertyInterestId ??
+      selectedLead.id;
     if (typeof interestId !== 'string' && typeof interestId !== 'number') {
       setFollowupError('This assigned lead does not include an interest ID.');
       return;
@@ -448,7 +674,11 @@ function StaffRecordsTab({ kind }: { kind: 'followups' | 'visits' | 'properties'
       setSelectedLead(null);
       await reload();
     } catch (requestError) {
-      setFollowupError(requestError instanceof Error ? requestError.message : 'Unable to save follow-up.');
+      setFollowupError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'Unable to save follow-up.',
+      );
     } finally {
       setSavingFollowup(false);
     }
@@ -457,7 +687,10 @@ function StaffRecordsTab({ kind }: { kind: 'followups' | 'visits' | 'properties'
   if (!allowed) {
     return (
       <Screen>
-        <SectionHeader title="Staff access required" subtitle="Sign in with an authorized staff account." />
+        <SectionHeader
+          title="Staff access required"
+          subtitle="Sign in with an authorized staff account."
+        />
       </Screen>
     );
   }
@@ -467,7 +700,8 @@ function StaffRecordsTab({ kind }: { kind: 'followups' | 'visits' | 'properties'
         contentContainerStyle={{
           paddingTop: Math.max(insets.top, 12),
           paddingBottom: Math.max(insets.bottom + 90, 140),
-        }}>
+        }}
+      >
         <NetworkBanner />
         <SectionHeader title="Properties" subtitle="Staff property access" />
         <EmptyView
@@ -477,57 +711,104 @@ function StaffRecordsTab({ kind }: { kind: 'followups' | 'visits' | 'properties'
       </Screen>
     );
   }
-  if (loading) return <Screen><LoadingView label={`Loading ${kind}…`} /></Screen>;
-  if (error) return <Screen><ErrorView error={error} onRetry={reload} /></Screen>;
+  if (loading)
+    return (
+      <Screen>
+        <LoadingView label={`Loading ${kind}…`} />
+      </Screen>
+    );
+  if (error)
+    return (
+      <Screen>
+        <ErrorView error={error} onRetry={reload} />
+      </Screen>
+    );
 
-  const title = kind === 'followups' ? 'My follow-ups' : kind === 'visits' ? 'My visits' : 'Authorized properties';
+  const title =
+    kind === 'followups'
+      ? 'My follow-ups'
+      : kind === 'visits'
+      ? 'My visits'
+      : 'Authorized properties';
   return (
     <Screen
       contentContainerStyle={{
         paddingTop: Math.max(insets.top, 12),
         paddingBottom: Math.max(insets.bottom + 90, 140),
       }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} tintColor={pmsAdminColors.primary} />}>
+      refreshControl={
+        <RefreshControl
+          refreshing={loading}
+          onRefresh={reload}
+          tintColor={pmsAdminColors.primary}
+        />
+      }
+    >
       <NetworkBanner />
-      <SectionHeader title={title} subtitle="Records available to your staff account" />
+      <SectionHeader
+        title={title}
+        subtitle="Records available to your staff account"
+      />
       {!data?.length ? (
-        <EmptyView title={`No ${kind} found`} message="When authorized records are available, they will appear here." />
-      ) : data.map((record, index) => (
-        <Card key={String(record.id ?? index)} style={styles.recordCard}>
-          <AppText variant="label">{String(
-            record.customerName ?? record.title ?? record.propertyTitle ?? record.name ?? 'PMS record',
-          )}</AppText>
-          <AppText variant="caption" color={colors.muted}>
-            {String(record.status ?? record.visitStatus ?? record.leadStatus ?? 'Status unavailable')}
-          </AppText>
-          {typeof (record.city ?? record.location) === 'string' ? (
-            <AppText variant="caption" color={colors.muted}>
-              {String(record.city ?? record.location)}
+        <EmptyView
+          title={`No ${kind} found`}
+          message="When authorized records are available, they will appear here."
+        />
+      ) : (
+        data.map((record, index) => (
+          <Card key={String(record.id ?? index)} style={styles.recordCard}>
+            <AppText variant="label">
+              {String(
+                record.customerName ??
+                  record.title ??
+                  record.propertyTitle ??
+                  record.name ??
+                  'PMS record',
+              )}
             </AppText>
-          ) : null}
-          {kind === 'followups' ? (
-            <Button
-              label="Add follow-up"
-              variant="outline"
-              fullWidth={false}
-              style={styles.actionButton}
-              onPress={() => openFollowup(record)}
-            />
-          ) : null}
-        </Card>
-      ))}
+            <AppText variant="caption" color={colors.muted}>
+              {String(
+                record.status ??
+                  record.visitStatus ??
+                  record.leadStatus ??
+                  'Status unavailable',
+              )}
+            </AppText>
+            {typeof (record.city ?? record.location) === 'string' ? (
+              <AppText variant="caption" color={colors.muted}>
+                {String(record.city ?? record.location)}
+              </AppText>
+            ) : null}
+            {kind === 'followups' ? (
+              <Button
+                label="Add follow-up"
+                variant="outline"
+                fullWidth={false}
+                style={styles.actionButton}
+                onPress={() => openFollowup(record)}
+              />
+            ) : null}
+          </Card>
+        ))
+      )}
       <Modal
         visible={selectedLead !== null}
         transparent
         animationType="slide"
         onRequestClose={() => {
           if (!savingFollowup) setSelectedLead(null);
-        }}>
+        }}
+      >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <AppText variant="h2">Add follow-up</AppText>
-            <AppText variant="caption" color={colors.muted} style={styles.modalHint}>
-              Update an assigned lead with the outcome and optional next follow-up time.
+            <AppText
+              variant="caption"
+              color={colors.muted}
+              style={styles.modalHint}
+            >
+              Update an assigned lead with the outcome and optional next
+              follow-up time.
             </AppText>
             <TextField
               label="Status"
@@ -552,7 +833,9 @@ function StaffRecordsTab({ kind }: { kind: 'followups' | 'visits' | 'properties'
               placeholder="ISO date/time"
             />
             {followupError ? (
-              <AppText color={colors.error} style={styles.operationError}>{followupError}</AppText>
+              <AppText color={colors.error} style={styles.operationError}>
+                {followupError}
+              </AppText>
             ) : null}
             <View style={styles.modalActions}>
               <Button
@@ -581,11 +864,28 @@ function StaffFollowupsTab() {
   return <StaffRecordsTab kind="followups" />;
 }
 
-function StaffVisitsTab({ route }: { route?: { params?: { search?: string; customerName?: string; bookingId?: string | number; visitId?: string | number } } }) {
+function StaffVisitsTab({
+  route,
+}: {
+  route?: {
+    params?: {
+      search?: string;
+      customerName?: string;
+      bookingId?: string | number;
+      visitId?: string | number;
+    };
+  };
+}) {
   return (
     <VisitManagementScreen
       role="STAFF"
-      initialSearch={route?.params?.search ?? route?.params?.customerName ?? (route?.params?.bookingId ? String(route?.params?.bookingId) : undefined)}
+      initialSearch={
+        route?.params?.search ??
+        route?.params?.customerName ??
+        (route?.params?.bookingId
+          ? String(route?.params?.bookingId)
+          : undefined)
+      }
       initialVisitId={route?.params?.visitId ?? route?.params?.bookingId}
     />
   );
@@ -607,25 +907,39 @@ function StaffProfileTab() {
     } finally {
       navigation.reset({
         index: 0,
-        routes: [{ name: 'AuthPortal', params: { role: 'STAFF', initialTab: 'login' } }],
+        routes: [
+          {
+            name: 'AuthPortal',
+            params: { role: 'STAFF', initialTab: 'login' },
+          },
+        ],
       });
     }
   };
   if (!staff || !hasPmsRole(staff.role, 'STAFF')) {
-    return <Screen><SectionHeader title="Staff access required" /></Screen>;
+    return (
+      <Screen>
+        <SectionHeader title="Staff access required" />
+      </Screen>
+    );
   }
   return (
     <Screen
       contentContainerStyle={{
         paddingTop: Math.max(insets.top, 12),
         paddingBottom: Math.max(insets.bottom + 90, 140),
-      }}>
+      }}
+    >
       <SectionHeader title="Profile" subtitle="Your staff account" />
       <Card style={styles.profileCard}>
         <Icon name="user" size={28} color={pmsAdminColors.primary} />
         <AppText variant="h3">{staff.name || 'Staff member'}</AppText>
-        <AppText color={colors.muted}>{staff.email || 'Email unavailable'}</AppText>
-        <AppText variant="caption" color={pmsAdminColors.primary}>STAFF</AppText>
+        <AppText color={colors.muted}>
+          {staff.email || 'Email unavailable'}
+        </AppText>
+        <AppText variant="caption" color={pmsAdminColors.primary}>
+          STAFF
+        </AppText>
       </Card>
       <Button
         label="Tenant applications"
@@ -647,9 +961,15 @@ function StaffProfileTab() {
         variant="outline"
         onPress={() => navigation.navigate('AdminAgreements')}
       />
-      <Card style={styles.logoutCard} onPress={logout} accessibilityLabel="Sign out">
+      <Card
+        style={styles.logoutCard}
+        onPress={logout}
+        accessibilityLabel="Sign out"
+      >
         <Icon name="logOut" size={18} color="#DC4C4C" />
-        <AppText variant="label" color="#DC4C4C">Sign out</AppText>
+        <AppText variant="label" color="#DC4C4C">
+          Sign out
+        </AppText>
       </Card>
     </Screen>
   );
@@ -691,7 +1011,10 @@ function usePendingVisitsCount() {
 
 function AdminTabs() {
   const insets = useSafeAreaInsets();
-  const bottomInset = Math.max(insets.bottom, Platform.select({ ios: 4, default: 8 }));
+  const bottomInset = Math.max(
+    insets.bottom,
+    Platform.select({ ios: 4, default: 8 }),
+  );
   const pendingVisitsCount = usePendingVisitsCount();
 
   return (
@@ -729,11 +1052,28 @@ function AdminTabs() {
           paddingVertical: 2,
           paddingHorizontal: 0,
         },
-      }}>
-      <AdminTab.Screen name="AdminHomeTab" component={AdminDashboardScreen} options={{ title: 'Dashboard', tabBarIcon: tabIcon('home') }} />
-      <AdminTab.Screen name="AdminRentTab" component={AdminRentTab} options={{ title: 'Rent', tabBarIcon: tabIcon('propertyRent') }} />
-      <AdminTab.Screen name="AdminLeaseTab" component={AdminLeaseTab} options={{ title: 'Lease', tabBarIcon: tabIcon('fileText') }} />
-      <AdminTab.Screen name="AdminTenantsTab" component={AdminTenantsTab} options={{ title: 'Tenants', tabBarIcon: tabIcon('layers') }} />
+      }}
+    >
+      <AdminTab.Screen
+        name="AdminHomeTab"
+        component={AdminDashboardScreen}
+        options={{ title: 'Dashboard', tabBarIcon: tabIcon('home') }}
+      />
+      <AdminTab.Screen
+        name="AdminRentTab"
+        component={AdminRentTab}
+        options={{ title: 'Rent', tabBarIcon: tabIcon('propertyRent') }}
+      />
+      <AdminTab.Screen
+        name="AdminLeaseTab"
+        component={AdminLeaseTab}
+        options={{ title: 'Lease', tabBarIcon: tabIcon('fileText') }}
+      />
+      <AdminTab.Screen
+        name="AdminTenantsTab"
+        component={AdminTenantsTab}
+        options={{ title: 'Tenants', tabBarIcon: tabIcon('layers') }}
+      />
       <AdminTab.Screen
         name="AdminVisitsTab"
         component={AdminVisitsTab}
@@ -743,14 +1083,21 @@ function AdminTabs() {
           tabBarBadge: pendingVisitsCount > 0 ? pendingVisitsCount : undefined,
         }}
       />
-      <AdminTab.Screen name="AdminMoreTab" component={AdminMoreTab} options={{ title: 'More', tabBarIcon: tabIcon('menu') }} />
+      <AdminTab.Screen
+        name="AdminMoreTab"
+        component={AdminMoreTab}
+        options={{ title: 'More', tabBarIcon: tabIcon('menu') }}
+      />
     </AdminTab.Navigator>
   );
 }
 
 function StaffTabs() {
   const insets = useSafeAreaInsets();
-  const bottomInset = Math.max(insets.bottom, Platform.select({ ios: 4, default: 8 }));
+  const bottomInset = Math.max(
+    insets.bottom,
+    Platform.select({ ios: 4, default: 8 }),
+  );
   const pendingVisitsCount = usePendingVisitsCount();
 
   return (
@@ -787,9 +1134,18 @@ function StaffTabs() {
           paddingVertical: 2,
           paddingHorizontal: 0,
         },
-      }}>
-      <StaffTab.Screen name="StaffHomeTab" component={StaffDashboardScreen} options={{ title: 'Dashboard', tabBarIcon: tabIcon('home') }} />
-      <StaffTab.Screen name="StaffFollowupsTab" component={StaffFollowupsTab} options={{ title: 'Follow-ups', tabBarIcon: tabIcon('clock') }} />
+      }}
+    >
+      <StaffTab.Screen
+        name="StaffHomeTab"
+        component={StaffDashboardScreen}
+        options={{ title: 'Dashboard', tabBarIcon: tabIcon('home') }}
+      />
+      <StaffTab.Screen
+        name="StaffFollowupsTab"
+        component={StaffFollowupsTab}
+        options={{ title: 'Follow-ups', tabBarIcon: tabIcon('clock') }}
+      />
       <StaffTab.Screen
         name="StaffVisitsTab"
         component={StaffVisitsTab}
@@ -799,19 +1155,32 @@ function StaffTabs() {
           tabBarBadge: pendingVisitsCount > 0 ? pendingVisitsCount : undefined,
         }}
       />
-      <StaffTab.Screen name="StaffPropertiesTab" component={StaffPropertiesTab} options={{ title: 'Properties', tabBarIcon: tabIcon('building') }} />
-      <StaffTab.Screen name="StaffProfileTab" component={StaffProfileTab} options={{ title: 'Profile', tabBarIcon: tabIcon('user') }} />
+      <StaffTab.Screen
+        name="StaffPropertiesTab"
+        component={StaffPropertiesTab}
+        options={{ title: 'Properties', tabBarIcon: tabIcon('building') }}
+      />
+      <StaffTab.Screen
+        name="StaffProfileTab"
+        component={StaffProfileTab}
+        options={{ title: 'Profile', tabBarIcon: tabIcon('user') }}
+      />
     </StaffTab.Navigator>
   );
 }
 
 export function PmsTabNavigator({ route }: { route: { name?: string } }) {
   const role = sessionStore.getUser()?.role;
-  if (route.name === 'PmsAdminTabs' && hasPmsRole(role, 'ADMIN')) return <AdminTabs />;
-  if (route.name === 'PmsStaffTabs' && hasPmsRole(role, 'STAFF')) return <StaffTabs />;
+  if (route.name === 'PmsAdminTabs' && hasPmsRole(role, 'ADMIN'))
+    return <AdminTabs />;
+  if (route.name === 'PmsStaffTabs' && hasPmsRole(role, 'STAFF'))
+    return <StaffTabs />;
   return (
     <Screen>
-      <SectionHeader title="Access restricted" subtitle="This workspace is not available for your account role." />
+      <SectionHeader
+        title="Access restricted"
+        subtitle="This workspace is not available for your account role."
+      />
     </Screen>
   );
 }

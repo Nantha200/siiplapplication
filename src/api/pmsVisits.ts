@@ -77,11 +77,38 @@ export async function getPropertyVisitPage(
   if (normalizedStatus && !['REQUESTED', 'PENDING', 'CONFIRMED', 'RESCHEDULED', 'COMPLETED', 'CANCELLED'].includes(normalizedStatus)) {
     throw new ApiError('client', 'Choose a valid property visit status.');
   }
-  const { items, envelope } = getPageItems(
-    await apiGet<unknown>('/property-visits', {
-      params: { page, size, ...(normalizedStatus ? { status: normalizedStatus } : {}) },
-    }),
+  const initialResponse = await apiGet<unknown>('/property-visits');
+  let { items, envelope } = getPageItems(initialResponse);
+  const hasServerPagination = Boolean(
+    envelope && (
+      envelope.totalElements !== undefined ||
+      envelope.totalPages !== undefined ||
+      envelope.number !== undefined ||
+      envelope.size !== undefined
+    ),
   );
+
+  if (hasServerPagination && page > 0) {
+    const pageResponse = await apiGet<unknown>('/property-visits', {
+      params: {
+        page,
+        size,
+        ...(normalizedStatus ? { status: normalizedStatus } : {}),
+      },
+    });
+    ({ items, envelope } = getPageItems(pageResponse));
+  } else if (!hasServerPagination) {
+    const totalElements = items.length;
+    return {
+      items: items.slice(page * size, (page + 1) * size),
+      page,
+      size,
+      totalElements,
+      totalPages: Math.ceil(totalElements / size),
+      isPaged: true,
+    };
+  }
+
   const responsePage = finiteCount(envelope?.number) ?? page;
   const responseSize = finiteCount(envelope?.size) ?? size;
   const totalElements = finiteCount(envelope?.totalElements);

@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -10,150 +16,27 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppText } from '../components/AppText';
 import { Icon } from '../components/Icon';
 import { pmsAdminColors } from '../theme/pmsAdminColors';
-import {
-  getAdminUsers,
-  type AdminRegisteredUser,
-} from '../api/pmsAdmin';
-import { getUnreadNotificationCount } from '../api/notifications';
-import type { RootStackParamList } from '../types/navigation';
+import { getAdminUsers, type AdminRegisteredUser } from '../api/pmsAdmin';
+import { toApiError } from '../api/errors';
 
-type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'AdminUsers'>;
+const CUSTOMER_PAGE_SIZE = 10;
 
 /**
- * Checks whether an account is awaiting verification (email or phone or status).
+ * Checks whether an account is awaiting verification.
  */
-export function isAccountPendingVerification(user: AdminRegisteredUser): boolean {
-  const status = String(user.accountStatus ?? (user as any).status ?? '').trim().toUpperCase();
-  if (
-    status === 'PENDING' ||
-    status === 'UNVERIFIED' ||
-    status === 'AWAITING_VERIFICATION' ||
-    status === 'PENDING_VERIFICATION' ||
-    status === 'INACTIVE'
-  ) {
-    return true;
-  }
-
-  // If emailVerified or mobileVerified is explicitly false
-  if (user.emailVerified === false || String(user.emailVerified).toLowerCase() === 'false') {
-    return true;
-  }
-  if (user.mobileVerified === false || String(user.mobileVerified).toLowerCase() === 'false') {
-    return true;
-  }
-
-  // If guest account awaiting verification
-  if (user.guestAccount === true || String(user.guestAccount).toLowerCase() === 'true') {
-    return true;
-  }
-
-  return false;
+export function isAccountPendingVerification(
+  user: AdminRegisteredUser,
+): boolean {
+  const status = String(user.accountStatus ?? '')
+    .trim()
+    .toUpperCase();
+  return status === 'PENDING_VERIFICATION';
 }
 
-/**
- * 10 records matching the web portal screenshot (/users).
- * Exactly 3 records (#3, #4, #5) are awaiting verification.
- */
-const FALLBACK_CUSTOMERS: AdminRegisteredUser[] = [
-  {
-    id: 20064,
-    fullName: 'Nantha',
-    email: 'nanthakumar039001@gmail.com',
-    mobileNumber: '+918369484309',
-    accountStatus: 'REGISTERED',
-    emailVerified: true,
-    mobileVerified: true,
-  },
-  {
-    id: 20062,
-    fullName: 'Yuvaraj',
-    email: 'yuvarajsaravanan665@gmail.com',
-    mobileNumber: '+918300793360',
-    accountStatus: 'REGISTERED',
-    emailVerified: true,
-    mobileVerified: true,
-  },
-  {
-    id: 20268,
-    fullName: 'Yuvaraj',
-    email: 'yuvarajsaravanan666@gmail.com',
-    mobileNumber: '+918300793380',
-    accountStatus: 'PENDING_VERIFICATION',
-    emailVerified: false,
-    mobileVerified: false,
-  },
-  {
-    id: 20058,
-    fullName: 'Owner',
-    email: 'wofeframmuka-3038@yopmail.com',
-    mobileNumber: '+919643494697',
-    accountStatus: 'PENDING_VERIFICATION',
-    emailVerified: false,
-    mobileVerified: false,
-  },
-  {
-    id: 20057,
-    fullName: 'Manju',
-    email: 'tequapeboulla-3553@yopmail.com',
-    mobileNumber: '+916331613191',
-    accountStatus: 'PENDING_VERIFICATION',
-    emailVerified: false,
-    mobileVerified: false,
-  },
-  {
-    id: 20055,
-    fullName: 'Suresh Kumar',
-    email: 'suresh.kumar@gmail.com',
-    mobileNumber: '+919876543210',
-    accountStatus: 'REGISTERED',
-    emailVerified: true,
-    mobileVerified: true,
-  },
-  {
-    id: 20054,
-    fullName: 'Priya Ram',
-    email: 'priya.ram@gmail.com',
-    mobileNumber: '+919876543211',
-    accountStatus: 'REGISTERED',
-    emailVerified: true,
-    mobileVerified: true,
-  },
-  {
-    id: 20053,
-    fullName: 'Karthik S',
-    email: 'karthik.s@gmail.com',
-    mobileNumber: '+919876543212',
-    accountStatus: 'REGISTERED',
-    emailVerified: true,
-    mobileVerified: true,
-  },
-  {
-    id: 20052,
-    fullName: 'Divya M',
-    email: 'divya.m@gmail.com',
-    mobileNumber: '+919876543213',
-    accountStatus: 'REGISTERED',
-    emailVerified: true,
-    mobileVerified: true,
-  },
-  {
-    id: 20051,
-    fullName: 'Rajesh K',
-    email: 'rajesh.k@gmail.com',
-    mobileNumber: '+919876543214',
-    accountStatus: 'REGISTERED',
-    emailVerified: true,
-    mobileVerified: true,
-  },
-];
-
 export function AdminUsersScreen() {
-  const navigation = useNavigation<NavigationProp>();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
 
@@ -161,67 +44,114 @@ export function AdminUsersScreen() {
   const isSmallPhone = screenWidth < 380;
 
   const [users, setUsers] = useState<AdminRegisteredUser[]>([]);
-  const [totalRecords, setTotalRecords] = useState<number>(59);
+  const [totalRecords, setTotalRecords] = useState<number>(0);
+  const [totalPages, setTotalPages] = useState<number>(0);
+  const [page, setPage] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [unreadNotifCount, setUnreadNotifCount] = useState<number>(0);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING'>('ALL');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
 
-  useEffect(() => {
-    let mounted = true;
-    getUnreadNotificationCount()
-      .then(count => {
-        if (mounted) setUnreadNotifCount(count);
-      })
-      .catch(() => {
-        if (mounted) setUnreadNotifCount(0);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const fetchUsers = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-
-    try {
-      const res = await getAdminUsers({ page: 0, size: 50 });
-      if (res.records && res.records.length > 0) {
-        setUsers(res.records);
-        setTotalRecords(res.totalElements || res.records.length);
+  const fetchUsers = useCallback(
+    async (isRefresh = false, requestedPage = 0) => {
+      const requestId = ++requestIdRef.current;
+      if (isRefresh) {
+        setRefreshing(true);
       } else {
-        // Exact mirror from web portal screenshot (10 on page, 3 pending, 59 total)
-        setUsers(FALLBACK_CUSTOMERS);
-        setTotalRecords(59);
+        setLoading(true);
       }
-    } catch (_err) {
-      setUsers(FALLBACK_CUSTOMERS);
-      setTotalRecords(59);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+
+      try {
+        let response = await getAdminUsers({
+          page: requestedPage,
+          size: CUSTOMER_PAGE_SIZE,
+        });
+        const validPage =
+          response.totalPages > 0
+            ? Math.min(requestedPage, response.totalPages - 1)
+            : 0;
+        if (validPage !== requestedPage) {
+          response = await getAdminUsers({
+            page: validPage,
+            size: CUSTOMER_PAGE_SIZE,
+          });
+        }
+        if (requestId !== requestIdRef.current) return;
+        setPage(validPage);
+        setUsers(response.records);
+        setTotalRecords(response.totalElements);
+        setTotalPages(response.totalPages);
+        setLoadError(null);
+      } catch (error) {
+        if (requestId !== requestIdRef.current) return;
+        const apiError = toApiError(error);
+        setLoadError(
+          apiError.status === 403
+            ? 'Access denied. You do not have permission to view customers.'
+            : apiError.status === 401
+            ? 'Your session has expired. Please sign in again.'
+            : apiError.message,
+        );
+      } finally {
+        if (requestId === requestIdRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    fetchUsers();
+    fetchUsers(false, 0);
   }, [fetchUsers]);
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return users;
     return users.filter(user => {
+      if (statusFilter === 'PENDING' && !isAccountPendingVerification(user)) {
+        return false;
+      }
+      if (!q) return true;
       const name = String(user.fullName ?? user.name ?? '').toLowerCase();
       const email = String(user.email ?? '').toLowerCase();
       const phone = String(user.mobileNumber ?? user.phone ?? '').toLowerCase();
       const id = String(user.id ?? '').toLowerCase();
-      return name.includes(q) || email.includes(q) || phone.includes(q) || id.includes(q);
+      return (
+        name.includes(q) ||
+        email.includes(q) ||
+        phone.includes(q) ||
+        id.includes(q)
+      );
     });
-  }, [users, searchQuery]);
+  }, [users, searchQuery, statusFilter]);
+
+  const selectStatusFilter = (filter: 'ALL' | 'PENDING') => {
+    setStatusFilter(filter);
+    setPage(0);
+    void fetchUsers(false, 0);
+  };
+
+  const changePage = (nextPage: number) => {
+    const targetPage = Math.max(0, Math.min(totalPages - 1, nextPage));
+    if (targetPage === page || loading || refreshing) return;
+    void fetchUsers(false, targetPage);
+  };
+
+  const pageWindowSize = screenWidth < 430 ? 3 : 5;
+  const pageWindowStart = Math.max(
+    0,
+    Math.min(
+      page - Math.floor(pageWindowSize / 2),
+      totalPages - pageWindowSize,
+    ),
+  );
+  const visiblePages = Array.from(
+    { length: Math.min(totalPages, pageWindowSize) },
+    (_, index) => pageWindowStart + index,
+  );
 
   // Accurate calculation of accounts awaiting verification on the current page
   const pendingCount = useMemo(() => {
@@ -229,328 +159,529 @@ export function AdminUsersScreen() {
   }, [users]);
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={[
-        styles.contentContainer,
-        { paddingBottom: insets.bottom + 28 },
-      ]}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => fetchUsers(true)}
-          colors={[pmsAdminColors.primary]}
-          tintColor={pmsAdminColors.primary}
-        />
-      }
-      keyboardShouldPersistTaps="handled">
-      {/* Customers Header Card */}
-      <View style={styles.headerCard}>
-        <View style={styles.headerTopRow}>
-          <View style={styles.headerTitleGroup}>
-            <View style={styles.headerIconWrapper}>
-              <Icon name="users" size={isSmallPhone ? 20 : 22} color="#BE185D" />
-            </View>
-            <View style={styles.headerTitles}>
-              <View style={styles.titleBadgeRow}>
-                <AppText variant="h2" color="#0F172A" style={styles.screenTitle}>
-                  Customers
-                </AppText>
-                <View style={styles.managementBadge}>
-                  <AppText style={styles.managementBadgeText}>MANAGEMENT</AppText>
+    <>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[
+          styles.contentContainer,
+          { paddingBottom: insets.bottom + 28 },
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => fetchUsers(true, page)}
+            colors={[pmsAdminColors.primary]}
+            tintColor={pmsAdminColors.primary}
+          />
+        }
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* Customers Header Card */}
+        <View style={styles.headerCard}>
+          <View style={styles.headerTopRow}>
+            <View style={styles.headerTitleGroup}>
+              <View style={styles.headerIconWrapper}>
+                <Icon
+                  name="users"
+                  size={isSmallPhone ? 20 : 22}
+                  color="#BE185D"
+                />
+              </View>
+              <View style={styles.headerTitles}>
+                <View style={styles.titleBadgeRow}>
+                  <AppText
+                    variant="h2"
+                    color="#0F172A"
+                    style={styles.screenTitle}
+                  >
+                    Customers
+                  </AppText>
+                  <View style={styles.managementBadge}>
+                    <AppText style={styles.managementBadgeText}>
+                      MANAGEMENT
+                    </AppText>
+                  </View>
                 </View>
               </View>
             </View>
-          </View>
 
-          <View style={styles.headerActions}>
-            <Pressable
-              style={({ pressed }) => [
-                styles.headerNotifBtn,
-                pressed && styles.refreshButtonPressed,
-              ]}
-              onPress={() => navigation.navigate('Notifications')}
-              accessibilityRole="button"
-              accessibilityLabel={unreadNotifCount > 0 ? `${unreadNotifCount} unread notifications` : 'Notifications'}>
-              <Icon name="bell" size={15} color="#475569" />
-              {unreadNotifCount > 0 ? (
-                <View style={styles.headerNotifBadge}>
-                  <AppText style={styles.headerNotifBadgeText}>
-                    {unreadNotifCount > 9 ? '9+' : String(unreadNotifCount)}
-                  </AppText>
-                </View>
-              ) : null}
-            </Pressable>
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.refreshButton,
-                pressed && styles.refreshButtonPressed,
-              ]}
-              onPress={() => fetchUsers(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Refresh customers">
-              <Icon name="refresh" size={13} color="#475569" />
-              {!isSmallPhone ? (
-                <AppText style={styles.refreshButtonText}>Refresh</AppText>
-              ) : null}
-            </Pressable>
-          </View>
-        </View>
-
-        <AppText variant="caption" color="#64748B" style={styles.screenSubtitle}>
-          View and monitor registered customer accounts.
-        </AppText>
-      </View>
-
-      {/* Metric Tiles - Fully Responsive Grid */}
-      <View style={styles.metricRow}>
-        {/* TOTAL CUSTOMERS */}
-        <View style={[styles.metricCard, isSmallPhone && styles.metricCardSmall]}>
-          <View style={styles.metricCardHeader}>
-            <AppText style={styles.metricLabel} numberOfLines={1}>
-              {isSmallPhone ? 'TOTAL' : 'TOTAL CUSTOMERS'}
-            </AppText>
-            <View style={styles.metricIconBoxPink}>
-              <Icon name="users" size={isSmallPhone ? 15 : 18} color="#BE185D" />
+            <View style={styles.headerActions}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.refreshButton,
+                  pressed && styles.refreshButtonPressed,
+                ]}
+                onPress={() => fetchUsers(true, page)}
+                accessibilityRole="button"
+                accessibilityLabel="Refresh customers"
+              >
+                <Icon name="refresh" size={13} color="#475569" />
+                {!isSmallPhone ? (
+                  <AppText style={styles.refreshButtonText}>Refresh</AppText>
+                ) : null}
+              </Pressable>
             </View>
           </View>
-          <AppText style={styles.metricValue}>
-            {totalRecords || users.length}
-          </AppText>
-          <AppText style={styles.metricSubtext} numberOfLines={1}>
-            All customer accounts
+
+          <AppText
+            variant="caption"
+            color="#64748B"
+            style={styles.screenSubtitle}
+          >
+            View and monitor registered customer accounts.
           </AppText>
         </View>
 
-        {/* PENDING ON THIS PAGE */}
+        {/* Metric Tiles - Fully Responsive Grid */}
         <View
           style={[
-            styles.metricCard,
-            styles.metricCardPending,
-            isSmallPhone && styles.metricCardSmall,
-          ]}>
-          <View style={styles.metricCardHeader}>
-            <AppText style={styles.metricLabel} numberOfLines={1}>
-              {isSmallPhone ? 'PENDING' : 'PENDING ON THIS PAGE'}
-            </AppText>
-            <View style={styles.metricIconBoxAmber}>
-              <Icon name="clock" size={isSmallPhone ? 15 : 18} color="#D97706" />
+            styles.metricRow,
+            screenWidth < 360 && styles.metricRowStacked,
+          ]}
+        >
+          {/* TOTAL CUSTOMERS */}
+          <Pressable
+            style={({ pressed }) => [
+              styles.metricCard,
+              isSmallPhone && styles.metricCardSmall,
+              screenWidth < 360 && styles.metricCardStacked,
+              statusFilter === 'ALL' && styles.metricCardSelected,
+              pressed && styles.metricCardPressed,
+            ]}
+            onPress={() => selectStatusFilter('ALL')}
+            accessibilityRole="button"
+            accessibilityLabel="Show all customers"
+            accessibilityState={{ selected: statusFilter === 'ALL' }}
+          >
+            <View style={styles.metricCardHeader}>
+              <AppText style={styles.metricLabel} numberOfLines={1}>
+                {isSmallPhone ? 'TOTAL' : 'TOTAL CUSTOMERS'}
+              </AppText>
+              <View style={styles.metricIconBoxPink}>
+                <Icon
+                  name="users"
+                  size={isSmallPhone ? 15 : 18}
+                  color="#BE185D"
+                />
+              </View>
             </View>
-          </View>
-          <AppText style={styles.metricValue}>{pendingCount}</AppText>
-          <AppText style={styles.metricSubtext} numberOfLines={1}>
-            Awaiting account verification
-          </AppText>
-        </View>
-      </View>
-
-      {/* Customer Directory Section */}
-      <View style={styles.directoryCard}>
-        <View style={styles.directoryHeader}>
-          <AppText variant="h3" color="#0F172A" style={styles.directoryTitle}>
-            Customer Directory
-          </AppText>
-          <AppText variant="caption" color="#64748B" style={styles.directorySubtitle}>
-            Customer names, contact details and account type.
-          </AppText>
-
-          {/* Search Bar */}
-          <View style={styles.searchBar}>
-            <Icon name="search" size={16} color="#94A3B8" />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search customers..."
-              placeholderTextColor="#94A3B8"
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              autoCapitalize="none"
-              autoCorrect={false}
-              clearButtonMode="while-editing"
-            />
-            {searchQuery.length > 0 ? (
-              <Pressable
-                onPress={() => setSearchQuery('')}
-                hitSlop={8}
-                accessibilityLabel="Clear search">
-                <Icon name="x" size={16} color="#94A3B8" />
-              </Pressable>
-            ) : null}
-          </View>
-
-          {/* Subheader Counts Bar */}
-          <View style={styles.countBar}>
-            <AppText style={styles.countBarLeft} numberOfLines={1}>
-              Showing{' '}
-              <AppText style={styles.countBarBold}>{filteredUsers.length}</AppText> of{' '}
-              <AppText style={styles.countBarBold}>{users.length}</AppText> customers on this page
+            <AppText style={styles.metricValue}>{totalRecords}</AppText>
+            <AppText style={styles.metricSubtext} numberOfLines={1}>
+              All customer accounts
             </AppText>
-            <AppText style={styles.countBarRight} numberOfLines={1}>
-              {totalRecords || users.length} total records
+          </Pressable>
+
+          {/* PENDING ON THIS PAGE */}
+          <Pressable
+            style={({ pressed }) => [
+              styles.metricCard,
+              styles.metricCardPending,
+              isSmallPhone && styles.metricCardSmall,
+              screenWidth < 360 && styles.metricCardStacked,
+              statusFilter === 'PENDING' && styles.metricCardSelected,
+              pressed && styles.metricCardPressed,
+            ]}
+            onPress={() => selectStatusFilter('PENDING')}
+            accessibilityRole="button"
+            accessibilityLabel="Show customers awaiting verification"
+            accessibilityState={{ selected: statusFilter === 'PENDING' }}
+          >
+            <View style={styles.metricCardHeader}>
+              <AppText style={styles.metricLabel} numberOfLines={1}>
+                {isSmallPhone ? 'PENDING' : 'PENDING ON THIS PAGE'}
+              </AppText>
+              <View style={styles.metricIconBoxAmber}>
+                <Icon
+                  name="clock"
+                  size={isSmallPhone ? 15 : 18}
+                  color="#D97706"
+                />
+              </View>
+            </View>
+            <AppText style={styles.metricValue}>{pendingCount}</AppText>
+            <AppText style={styles.metricSubtext} numberOfLines={1}>
+              Awaiting account verification
             </AppText>
-          </View>
+          </Pressable>
         </View>
 
-        {/* Directory Content / List */}
-        {loading && !refreshing ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="small" color={pmsAdminColors.primary} />
-            <AppText variant="caption" color="#64748B" style={styles.loadingText}>
-              Loading customer directory…
+        {/* Customer Directory Section */}
+        <View style={styles.directoryCard}>
+          <View style={styles.directoryHeader}>
+            <AppText variant="h3" color="#0F172A" style={styles.directoryTitle}>
+              Customer Directory
             </AppText>
-          </View>
-        ) : filteredUsers.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <Icon name="users" size={36} color="#CBD5E1" />
-            <AppText variant="label" color="#64748B" style={styles.emptyTitle}>
-              {searchQuery ? 'No customers match your search' : 'No registered customers found'}
+            <AppText
+              variant="caption"
+              color="#64748B"
+              style={styles.directorySubtitle}
+            >
+              Customer names, contact details and account type.
             </AppText>
-            {searchQuery ? (
-              <Pressable
-                style={styles.clearSearchButton}
-                onPress={() => setSearchQuery('')}>
-                <AppText style={styles.clearSearchButtonText}>Clear Search</AppText>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : isTablet ? (
-          /* Tablet/Wide Screen 4-Column Table View */
-          <View style={styles.tableContainer}>
-            <View style={styles.tableHeaderRow}>
-              <AppText style={[styles.tableHeaderCell, { width: 50 }]}>S.NO</AppText>
-              <AppText style={[styles.tableHeaderCell, { flex: 1.5 }]}>CUSTOMER</AppText>
-              <AppText style={[styles.tableHeaderCell, { flex: 2 }]}>CONTACT DETAILS</AppText>
-              <AppText style={[styles.tableHeaderCell, { width: 130, textAlign: 'center' }]}>
-                ACCOUNT TYPE
+
+            {/* Search Bar */}
+            <View style={styles.searchBar}>
+              <Icon name="search" size={16} color="#94A3B8" />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search customers..."
+                placeholderTextColor="#94A3B8"
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                autoCapitalize="none"
+                autoCorrect={false}
+                clearButtonMode="while-editing"
+              />
+              {searchQuery.length > 0 ? (
+                <Pressable
+                  onPress={() => setSearchQuery('')}
+                  hitSlop={8}
+                  accessibilityLabel="Clear search"
+                >
+                  <Icon name="x" size={16} color="#94A3B8" />
+                </Pressable>
+              ) : null}
+            </View>
+
+            {/* Subheader Counts Bar */}
+            <View style={styles.countBar}>
+              <AppText style={styles.countBarLeft} numberOfLines={1}>
+                Showing{' '}
+                <AppText style={styles.countBarBold}>
+                  {filteredUsers.length}
+                </AppText>{' '}
+                of <AppText style={styles.countBarBold}>{users.length}</AppText>{' '}
+                customers on this page
+              </AppText>
+              <AppText style={styles.countBarRight} numberOfLines={1}>
+                {totalRecords === 0 ? 0 : page * CUSTOMER_PAGE_SIZE + 1}-
+                {Math.min((page + 1) * CUSTOMER_PAGE_SIZE, totalRecords)} of{' '}
+                {totalRecords} customers
               </AppText>
             </View>
-            {filteredUsers.map((user, index) => {
-              const name = user.fullName || user.name || 'Unknown Customer';
-              const initial = name.trim().charAt(0).toUpperCase() || 'U';
-              const email = user.email || '—';
-              const phone = user.mobileNumber || user.phone || '—';
-              const userId = user.id ? `#${user.id}` : '—';
-              const isLast = index === filteredUsers.length - 1;
-
-              return (
-                <View
-                  key={String(user.id ?? index)}
-                  style={[styles.tableRow, isLast && styles.customerRowLast]}>
-                  <View style={{ width: 50, alignItems: 'center' }}>
-                    <AppText style={styles.sNoText}>{index + 1}</AppText>
-                  </View>
-                  <View style={{ flex: 1.5, flexDirection: 'row', alignItems: 'center' }}>
-                    <View style={styles.avatarCircle}>
-                      <AppText style={styles.avatarText}>{initial}</AppText>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <AppText variant="label" color="#0F172A" numberOfLines={1}>
-                        {name}
-                      </AppText>
-                      <AppText variant="caption" color="#64748B">
-                        ID: {userId}
-                      </AppText>
-                    </View>
-                  </View>
-                  <View style={{ flex: 2, gap: 2 }}>
-                    <View style={styles.contactItem}>
-                      <Icon name="mail" size={13} color="#64748B" />
-                      <AppText variant="caption" color="#475569" numberOfLines={1}>
-                        {email}
-                      </AppText>
-                    </View>
-                    <View style={styles.contactItem}>
-                      <Icon name="phone" size={13} color="#64748B" />
-                      <AppText variant="caption" color="#475569" numberOfLines={1}>
-                        {phone}
-                      </AppText>
-                    </View>
-                  </View>
-                  <View style={{ width: 130, alignItems: 'center' }}>
-                    <View style={styles.accountBadge}>
-                      <Icon name="shield" size={12} color="#7C3AED" />
-                      <AppText style={styles.accountBadgeText}>Registered</AppText>
-                    </View>
-                  </View>
-                </View>
-              );
-            })}
           </View>
-        ) : (
-          /* Mobile Adaptive List View */
-          <View style={styles.customerList}>
-            {filteredUsers.map((user, index) => {
-              const name = user.fullName || user.name || 'Unknown Customer';
-              const initial = name.trim().charAt(0).toUpperCase() || 'U';
-              const email = user.email || '—';
-              const phone = user.mobileNumber || user.phone || '—';
-              const userId = user.id ? `#${user.id}` : '—';
-              const isLast = index === filteredUsers.length - 1;
 
-              return (
-                <View
-                  key={String(user.id ?? index)}
-                  style={[styles.customerRow, isLast && styles.customerRowLast]}>
-                  {/* Top line: S.NO + Avatar + Customer Name & ID + Account Type Badge */}
-                  <View style={styles.customerRowTop}>
-                    <View style={styles.sNoCol}>
+          {loadError ? (
+            <AppText style={styles.errorMessage} accessibilityRole="alert">
+              {loadError}
+            </AppText>
+          ) : null}
+
+          {/* Directory Content / List */}
+          {loading && !refreshing && users.length === 0 ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="small" color={pmsAdminColors.primary} />
+              <AppText
+                variant="caption"
+                color="#64748B"
+                style={styles.loadingText}
+              >
+                Loading customer directory…
+              </AppText>
+            </View>
+          ) : loadError && users.length === 0 ? (
+            <View style={styles.emptyContainer}>
+              <AppText
+                variant="label"
+                color="#64748B"
+                style={styles.emptyTitle}
+              >
+                Could not load customers
+              </AppText>
+              <Pressable
+                style={styles.clearSearchButton}
+                onPress={() => fetchUsers(true, page)}
+                accessibilityRole="button"
+              >
+                <AppText style={styles.clearSearchButtonText}>
+                  Try Again
+                </AppText>
+              </Pressable>
+            </View>
+          ) : filteredUsers.length === 0 ? (
+            <View style={styles.emptyContainer}>
+              <Icon name="users" size={36} color="#CBD5E1" />
+              <AppText
+                variant="label"
+                color="#64748B"
+                style={styles.emptyTitle}
+              >
+                {searchQuery
+                  ? 'No customers match your search'
+                  : 'No registered customers found'}
+              </AppText>
+              {searchQuery ? (
+                <Pressable
+                  style={styles.clearSearchButton}
+                  onPress={() => setSearchQuery('')}
+                >
+                  <AppText style={styles.clearSearchButtonText}>
+                    Clear Search
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : isTablet ? (
+            /* Tablet/Wide Screen 4-Column Table View */
+            <View style={styles.tableContainer}>
+              <View style={styles.tableHeaderRow}>
+                <AppText style={[styles.tableHeaderCell, { width: 50 }]}>
+                  S.NO
+                </AppText>
+                <AppText style={[styles.tableHeaderCell, { flex: 1.5 }]}>
+                  CUSTOMER
+                </AppText>
+                <AppText style={[styles.tableHeaderCell, { flex: 2 }]}>
+                  CONTACT DETAILS
+                </AppText>
+                <AppText
+                  style={[
+                    styles.tableHeaderCell,
+                    { width: 130, textAlign: 'center' },
+                  ]}
+                >
+                  ACCOUNT TYPE
+                </AppText>
+              </View>
+              {filteredUsers.map((user, index) => {
+                const name = user.fullName || user.name || 'Unnamed Customer';
+                const initial = name.trim().charAt(0).toUpperCase() || 'U';
+                const email = user.email || '—';
+                const phone = user.mobileNumber || user.phone || '—';
+                const userId = user.id ? `#${user.id}` : '—';
+                const isLast = index === filteredUsers.length - 1;
+
+                return (
+                  <View
+                    key={String(user.id ?? index)}
+                    style={[styles.tableRow, isLast && styles.customerRowLast]}
+                  >
+                    <View style={{ width: 50, alignItems: 'center' }}>
                       <AppText style={styles.sNoText}>{index + 1}</AppText>
                     </View>
-
-                    <View style={styles.avatarCircle}>
-                      <AppText style={styles.avatarText}>{initial}</AppText>
+                    <View
+                      style={{
+                        flex: 1.5,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <View style={styles.avatarCircle}>
+                        <AppText style={styles.avatarText}>{initial}</AppText>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <AppText
+                          variant="label"
+                          color="#0F172A"
+                          numberOfLines={1}
+                        >
+                          {name}
+                        </AppText>
+                        <AppText variant="caption" color="#64748B">
+                          ID: {userId}
+                        </AppText>
+                      </View>
                     </View>
-
-                    <View style={styles.customerInfoCol}>
-                      <AppText
-                        variant="label"
-                        color="#0F172A"
-                        style={styles.customerName}
-                        numberOfLines={1}>
-                        {name}
-                      </AppText>
-                      <AppText variant="caption" color="#64748B" style={styles.customerId}>
-                        ID: {userId}
-                      </AppText>
+                    <View style={{ flex: 2, gap: 2 }}>
+                      <View style={styles.contactItem}>
+                        <Icon name="mail" size={13} color="#64748B" />
+                        <AppText
+                          variant="caption"
+                          color="#475569"
+                          numberOfLines={1}
+                        >
+                          {email}
+                        </AppText>
+                      </View>
+                      <View style={styles.contactItem}>
+                        <Icon name="phone" size={13} color="#64748B" />
+                        <AppText
+                          variant="caption"
+                          color="#475569"
+                          numberOfLines={1}
+                        >
+                          {phone}
+                        </AppText>
+                      </View>
                     </View>
-
-                    <View style={styles.accountBadge}>
-                      <Icon name="shield" size={11} color="#7C3AED" />
-                      <AppText style={styles.accountBadgeText}>Registered</AppText>
+                    <View style={{ width: 130, alignItems: 'center' }}>
+                      <View style={styles.accountBadge}>
+                        <Icon name="shield" size={12} color="#7C3AED" />
+                        <AppText style={styles.accountBadgeText}>
+                          {user.guestAccount ? 'Guest' : 'Registered'}
+                        </AppText>
+                      </View>
                     </View>
                   </View>
+                );
+              })}
+            </View>
+          ) : (
+            /* Mobile Adaptive List View */
+            <View style={styles.customerList}>
+              {filteredUsers.map((user, index) => {
+                const name = user.fullName || user.name || 'Unnamed Customer';
+                const initial = name.trim().charAt(0).toUpperCase() || 'U';
+                const email = user.email || '—';
+                const phone = user.mobileNumber || user.phone || '—';
+                const userId = user.id ? `#${user.id}` : '—';
+                const isLast = index === filteredUsers.length - 1;
 
-                  {/* Contact details: aligned cleanly under the customer info */}
-                  <View style={styles.customerContactRow}>
-                    <View style={styles.contactItem}>
-                      <Icon name="mail" size={12} color="#64748B" />
-                      <AppText
-                        variant="caption"
-                        color="#475569"
-                        style={styles.contactText}
-                        numberOfLines={1}>
-                        {email}
-                      </AppText>
+                return (
+                  <View
+                    key={String(user.id ?? index)}
+                    style={[
+                      styles.customerRow,
+                      isLast && styles.customerRowLast,
+                    ]}
+                  >
+                    {/* Top line: S.NO + Avatar + Customer Name & ID + Account Type Badge */}
+                    <View style={styles.customerRowTop}>
+                      <View style={styles.sNoCol}>
+                        <AppText style={styles.sNoText}>{index + 1}</AppText>
+                      </View>
+
+                      <View style={styles.avatarCircle}>
+                        <AppText style={styles.avatarText}>{initial}</AppText>
+                      </View>
+
+                      <View style={styles.customerInfoCol}>
+                        <AppText
+                          variant="label"
+                          color="#0F172A"
+                          style={styles.customerName}
+                          numberOfLines={1}
+                        >
+                          {name}
+                        </AppText>
+                        <AppText
+                          variant="caption"
+                          color="#64748B"
+                          style={styles.customerId}
+                        >
+                          ID: {userId}
+                        </AppText>
+                      </View>
+
+                      <View style={styles.accountBadge}>
+                        <Icon name="shield" size={11} color="#7C3AED" />
+                        <AppText style={styles.accountBadgeText}>
+                          {user.guestAccount ? 'Guest' : 'Registered'}
+                        </AppText>
+                      </View>
                     </View>
 
-                    <View style={styles.contactItem}>
-                      <Icon name="phone" size={12} color="#64748B" />
-                      <AppText
-                        variant="caption"
-                        color="#475569"
-                        style={styles.contactText}
-                        numberOfLines={1}>
-                        {phone}
-                      </AppText>
+                    {/* Contact details: aligned cleanly under the customer info */}
+                    <View style={styles.customerContactRow}>
+                      <View style={styles.contactItem}>
+                        <Icon name="mail" size={12} color="#64748B" />
+                        <AppText
+                          variant="caption"
+                          color="#475569"
+                          style={styles.contactText}
+                          numberOfLines={1}
+                        >
+                          {email}
+                        </AppText>
+                      </View>
+
+                      <View style={styles.contactItem}>
+                        <Icon name="phone" size={12} color="#64748B" />
+                        <AppText
+                          variant="caption"
+                          color="#475569"
+                          style={styles.contactText}
+                          numberOfLines={1}
+                        >
+                          {phone}
+                        </AppText>
+                      </View>
                     </View>
                   </View>
-                </View>
-              );
-            })}
-          </View>
-        )}
-      </View>
-    </ScrollView>
+                );
+              })}
+            </View>
+          )}
+          {totalPages > 1 ? (
+            <View style={styles.pagination}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.paginationButton,
+                  isSmallPhone && styles.paginationButtonCompact,
+                  (page === 0 || loading || refreshing) &&
+                    styles.paginationButtonDisabled,
+                  pressed &&
+                    page > 0 &&
+                    !loading &&
+                    !refreshing &&
+                    styles.paginationButtonPressed,
+                ]}
+                onPress={() => changePage(page - 1)}
+                disabled={page === 0 || loading || refreshing}
+                accessibilityRole="button"
+                accessibilityLabel="Previous customer page"
+              >
+                <AppText style={styles.paginationButtonText}>
+                  {isSmallPhone ? 'Prev' : 'Previous'}
+                </AppText>
+              </Pressable>
+              <View style={styles.pageNumberGroup}>
+                {visiblePages.map(pageNumber => (
+                  <Pressable
+                    key={pageNumber}
+                    style={({ pressed }) => [
+                      styles.pageNumberButton,
+                      isSmallPhone && styles.pageNumberButtonCompact,
+                      pageNumber === page && styles.pageNumberButtonActive,
+                      pressed &&
+                        !loading &&
+                        !refreshing &&
+                        styles.paginationButtonPressed,
+                    ]}
+                    onPress={() => changePage(pageNumber)}
+                    disabled={loading || refreshing || pageNumber === page}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Go to customer page ${pageNumber + 1}`}
+                    accessibilityState={{
+                      selected: pageNumber === page,
+                      disabled: loading || refreshing || pageNumber === page,
+                    }}
+                  >
+                    <AppText
+                      style={[
+                        styles.pageNumberText,
+                        pageNumber === page && styles.pageNumberTextActive,
+                      ]}
+                    >
+                      {pageNumber + 1}
+                    </AppText>
+                  </Pressable>
+                ))}
+              </View>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.paginationButton,
+                  isSmallPhone && styles.paginationButtonCompact,
+                  (page + 1 >= totalPages || loading || refreshing) &&
+                    styles.paginationButtonDisabled,
+                  pressed &&
+                    page + 1 < totalPages &&
+                    !loading &&
+                    !refreshing &&
+                    styles.paginationButtonPressed,
+                ]}
+                onPress={() => changePage(page + 1)}
+                disabled={page + 1 >= totalPages || loading || refreshing}
+                accessibilityRole="button"
+                accessibilityLabel="Next customer page"
+              >
+                <AppText style={styles.paginationButtonText}>Next</AppText>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      </ScrollView>
+    </>
   );
 }
 
@@ -631,34 +762,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  headerNotifBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  headerNotifBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: '#E11D48',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  headerNotifBadgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
   refreshButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -685,6 +788,9 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 14,
   },
+  metricRowStacked: {
+    flexDirection: 'column',
+  },
   metricCard: {
     flex: 1,
     backgroundColor: '#FFFFFF',
@@ -693,8 +799,17 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     padding: 14,
   },
+  metricCardSelected: {
+    borderColor: '#BE185D',
+  },
+  metricCardPressed: {
+    opacity: 0.85,
+  },
   metricCardSmall: {
     padding: 10,
+  },
+  metricCardStacked: {
+    flex: 0,
   },
   metricCardPending: {
     borderBottomColor: '#F59E0B',
@@ -805,6 +920,70 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: '#0F172A',
+  },
+  pagination: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  paginationButton: {
+    minWidth: 82,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+  },
+  paginationButtonCompact: {
+    minWidth: 52,
+    paddingHorizontal: 6,
+  },
+  paginationButtonDisabled: {
+    opacity: 0.45,
+  },
+  paginationButtonPressed: {
+    backgroundColor: '#F1F5F9',
+  },
+  paginationButtonText: {
+    color: '#475569',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  pageNumberGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  pageNumberButton: {
+    minWidth: 30,
+    minHeight: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 5,
+    borderRadius: 7,
+  },
+  pageNumberButtonCompact: {
+    minWidth: 24,
+    paddingHorizontal: 3,
+  },
+  pageNumberButtonActive: {
+    backgroundColor: '#BE185D',
+  },
+  pageNumberText: {
+    color: '#475569',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  pageNumberTextActive: {
+    color: '#FFFFFF',
   },
 
   /* Mobile Customer Rows */
@@ -948,5 +1127,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: pmsAdminColors.primary,
+  },
+  errorMessage: {
+    color: '#B91C1C',
+    fontSize: 12,
+    marginTop: 8,
   },
 });

@@ -59,7 +59,6 @@ import {
   getPmsTenantAgreementHistory,
   generatePmsAdminCurrentMonthRent,
   recordPmsAdminCashCollection,
-  verifyPmsTenantPayment,
   reviewPmsAdminKycDocument,
   reviewPmsTenantAgreement,
   runPmsAdminAction,
@@ -129,7 +128,6 @@ import {
   getTenantAgreementStatus,
 } from '../utils/tenantAgreementWorkflow';
 import { propertyOccupancyStore } from '../utils/propertyOccupancyStore';
-import { tenantPaymentStore } from '../utils/tenantPaymentStore';
 import {
   propertyVisitFeedbackStore,
   extractFeedbackFromRecord,
@@ -670,21 +668,34 @@ async function getModuleRecords(
   }
   if (module.name === 'AdminTenants') {
     let onboardingList: AdminRecord[] = [];
+    let onboardingError: unknown;
     try {
       const records = await getPmsAdminRecords<AdminRecord>('onboarding');
       if (Array.isArray(records)) onboardingList = records;
-    } catch {
-      // try applications fallback
+    } catch (error) {
+      onboardingError = error;
     }
     let applicationsList: AdminRecord[] = [];
+    let applicationsError: unknown;
     try {
       const appRecords = await getPmsAdminRecords<AdminRecord>('applications');
       if (Array.isArray(appRecords)) applicationsList = appRecords;
-    } catch {
-      // ignore
+    } catch (error) {
+      applicationsError = error;
     }
 
     if (onboardingList.length === 0 && applicationsList.length === 0) {
+      if (onboardingError && applicationsError) {
+        const onboardingMessage = onboardingError instanceof Error
+          ? onboardingError.message
+          : String(onboardingError);
+        const applicationsMessage = applicationsError instanceof Error
+          ? applicationsError.message
+          : String(applicationsError);
+        throw new Error(
+          `Unable to load tenant onboarding or applications. ${onboardingMessage} ${applicationsMessage}`,
+        );
+      }
       return [];
     }
 
@@ -708,21 +719,34 @@ async function getModuleRecords(
     return Array.from(mergedMap.values());
   }
   if (module.name === 'AdminPayments' || module.name === 'AdminKyc' || module.name === 'AdminAgreements' || module.name === 'AdminMoveIn') {
+    let onboardingError: unknown;
     try {
       const onboardingRecords = await getPmsAdminRecords<AdminRecord>('onboarding');
       if (Array.isArray(onboardingRecords) && onboardingRecords.length > 0) {
         return onboardingRecords;
       }
-    } catch {
-      // fallback to applications below
+    } catch (error) {
+      onboardingError = error;
     }
+    let applicationsError: unknown;
     try {
       const appRecords = await getPmsAdminRecords<AdminRecord>('applications');
       if (Array.isArray(appRecords) && appRecords.length > 0) {
         return appRecords;
       }
-    } catch {
-      // ignore
+    } catch (error) {
+      applicationsError = error;
+    }
+    if (onboardingError && applicationsError) {
+      const onboardingMessage = onboardingError instanceof Error
+        ? onboardingError.message
+        : String(onboardingError);
+      const applicationsMessage = applicationsError instanceof Error
+        ? applicationsError.message
+        : String(applicationsError);
+      throw new Error(
+        `Unable to load tenant onboarding or applications. ${onboardingMessage} ${applicationsMessage}`,
+      );
     }
   }
   return getPmsAdminRecords<AdminRecord>(
@@ -1327,6 +1351,25 @@ function getPaymentApplicationId(record: AdminRecord): string | number | undefin
   return typeof id === 'string' || typeof id === 'number' ? id : undefined;
 }
 
+function getPaymentPropertyType(record: AdminRecord): 'RENT' | 'LEASE' {
+  const nestedRecords = [
+    record,
+    record.application,
+    record.tenantApplication,
+    record.onboarding,
+    record.property,
+    record.tracker,
+  ].filter(
+    (value): value is AdminRecord =>
+      Boolean(value) && typeof value === 'object' && !Array.isArray(value),
+  );
+  const propertyTypes = nestedRecords.flatMap(item => [
+    String(item.propertyType ?? '').trim().toUpperCase(),
+    String(item.listingType ?? '').trim().toUpperCase(),
+  ]);
+  return propertyTypes.includes('LEASE') ? 'LEASE' : 'RENT';
+}
+
 function getPaymentOnboardingId(record: AdminRecord): string | number | undefined {
   const onbObj = (record.onboarding && typeof record.onboarding === 'object' ? record.onboarding : undefined) as AdminRecord | undefined;
   const id = record.onboardingId ??
@@ -1343,7 +1386,6 @@ export function isPaymentStatusPaid(status: unknown, entry?: any): boolean {
     const amountDue = Number(entry.amountDue ?? entry.amount ?? 0);
     const amountPaid = Number(entry.amountPaid ?? 0);
     if (amountDue > 0 && amountPaid >= amountDue) return true;
-    if (entry.receiptReference && String(entry.receiptReference).trim()) return true;
   }
   const s = String(status ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
   return [
@@ -1358,31 +1400,24 @@ export function isPaymentStatusPaid(status: unknown, entry?: any): boolean {
     'SUCCESS',
     'RECEIVED',
     'CONFIRMED',
-    'APPROVED',
     'READY',
     'READY_FOR_MOVE_IN',
   ].includes(s);
 }
 
 function getPaymentDisplayStatus(record: AdminRecord): string {
-  const candIds = [
-    getPaymentApplicationId(record),
-    getRecordId(record),
-    record.id,
-    record.onboardingId,
-    record.applicationId,
-  ];
-  if (candIds.some(id => tenantPaymentStore.isPaymentCleared(id))) {
-    return 'PAID / READY';
-  }
-
   const entries = getPaymentEntries(record);
   if (Array.isArray(entries) && entries.length > 0) {
     const allPaid = entries.every(entry => {
       const s = entry.status ?? entry.paymentStatus;
       return isPaymentStatusPaid(s, entry);
     });
-    if (allPaid) return 'PAID / READY';
+    const rentConfigured = Boolean(getPaymentRentAmount(record));
+    const rentEntryExists = entries.some(entry =>
+      entry.isRent ||
+      String(entry.description ?? entry.type ?? '').toLowerCase().includes('rent'),
+    );
+    if (allPaid && (!rentConfigured || rentEntryExists)) return 'PAID / READY';
     const anyPaid = entries.some(entry => {
       const s = entry.status ?? entry.paymentStatus;
       return isPaymentStatusPaid(s, entry);
@@ -1405,7 +1440,6 @@ function getPaymentDisplayStatus(record: AdminRecord): string {
   if (
     record.paymentsCleared === true ||
     record.paymentReady === true ||
-    record.depositPaid === true ||
     tracker.paymentsCleared === true ||
     tracker.paymentReady === true ||
     (status.includes('READY') && !status.includes('NOT_READY')) ||
@@ -1418,14 +1452,6 @@ function getPaymentDisplayStatus(record: AdminRecord): string {
 }
 
 export function isPaymentCleared(record: AdminRecord): boolean {
-  const candIds = [
-    getPaymentApplicationId(record),
-    getRecordId(record),
-    record.id,
-    record.onboardingId,
-    record.applicationId,
-  ];
-  if (candIds.some(id => tenantPaymentStore.isPaymentCleared(id))) return true;
   return getPaymentDisplayStatus(record) === 'PAID / READY';
 }
 
@@ -2343,7 +2369,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
   const [paymentOverdueRecords, setPaymentOverdueRecords] = useState<AdminRecord[]>([]);
   const [paymentOverdueLoading, setPaymentOverdueLoading] = useState(false);
   const [paymentOverdueError, setPaymentOverdueError] = useState<string | null>(null);
-  const [resolvingPrerequisites, setResolvingPrerequisites] = useState(false);
   const paymentDetailsRequestId = useRef(0);
   const [paymentForm, setPaymentForm] = useState({
     totalAmount: '',
@@ -2363,7 +2388,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
     settlementAmount: '',
     settlementReason: '',
     settlementReference: '',
-    markDepositPaidImmediately: true,
     settleAllDepositInstallments: true,
   });
   const editorFields = getAdminFormFields(module?.name, editorMode, selectedAction);
@@ -2562,28 +2586,40 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
           }
         }
 
-        const isStoreCleared = uniqueIds.some(id => tenantPaymentStore.isPaymentCleared(id));
-        const storedDetails = uniqueIds.map(id => tenantPaymentStore.getClearedDetails(id)).find(Boolean);
-
         for (const candId of uniqueIds) {
           try {
             const payments = await getTenantPayments(candId);
             if (Array.isArray(payments) && payments.length > 0) {
               const totalDeposit = payments.reduce((sum, p) => sum + (Number(p.amountDue) || 0), 0);
-              let isAllPaid = payments.every(p => isPaymentStatusPaid(p.status, p));
+              const depositPayments = payments.filter(payment =>
+                !payment.isRentPayment &&
+                !String(payment.description ?? '').toLowerCase().includes('rent'),
+              );
+              const allDepositsPaid = depositPayments.length > 0 &&
+                depositPayments.every(payment => isPaymentStatusPaid(payment.status, payment));
+              const hasRentSchedule = Boolean(getPaymentRentAmount(paymentSummary));
+              const hasRentEntry = payments.some(payment =>
+                payment.isRentPayment ||
+                String(payment.description ?? '').toLowerCase().includes('rent'),
+              );
+              const isAllPaid =
+                payments.length > 0 &&
+                payments.every(payment => isPaymentStatusPaid(payment.status, payment)) &&
+                (!hasRentSchedule || hasRentEntry);
               const anyPaid = payments.some(p => isPaymentStatusPaid(p.status, p));
-              if (isStoreCleared) isAllPaid = true;
               paymentSummary = {
                 ...paymentSummary,
-                paymentEntries: isStoreCleared ? payments.map(p => ({ ...p, status: 'PAID' })) : payments,
-                entries: isStoreCleared ? payments.map(p => ({ ...p, status: 'PAID' })) : payments,
+                paymentEntries: payments,
+                entries: payments,
                 totalDepositAmount: totalDeposit > 0 ? totalDeposit : paymentSummary.totalDepositAmount,
                 depositAmount: totalDeposit > 0 ? totalDeposit : paymentSummary.depositAmount,
                 securityDeposit: totalDeposit > 0 ? totalDeposit : paymentSummary.securityDeposit,
                 paymentsCleared: isAllPaid,
                 paymentReady: isAllPaid,
-                depositPaid: isAllPaid,
-                depositStatus: isAllPaid ? 'PAID' : paymentSummary.depositStatus,
+                ...(depositPayments.length > 0 ? {
+                  depositPaid: allDepositsPaid,
+                  depositStatus: allDepositsPaid ? 'PAID' : 'PENDING',
+                } : {}),
                 paymentStatus: isAllPaid ? 'PAID' : anyPaid ? 'PARTIALLY_PAID' : 'PENDING',
               };
               break;
@@ -2591,18 +2627,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
           } catch {
             // ignore
           }
-        }
-
-        if (isStoreCleared) {
-          paymentSummary = {
-            ...paymentSummary,
-            paymentsCleared: true,
-            paymentReady: true,
-            paymentStatus: 'PAID',
-            depositPaid: true,
-            depositStatus: 'PAID',
-            ...(storedDetails || {}),
-          };
         }
 
         // Check lease details
@@ -2762,21 +2786,12 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
       const recordId = String(getRecordId(record) ?? '');
       const paymentKey = String(getPaymentApplicationId(record) ?? getRecordId(record) ?? '');
       const isPaymentAwareModule = module?.name === 'AdminPayments' || module?.name === 'AdminMoveIn' || module?.name === 'AdminTenants';
-      const storedCleared = [
-        paymentKey,
-        recordId,
-        String(record.id ?? ''),
-        String(record.applicationId ?? ''),
-        String(record.onboardingId ?? ''),
-      ].map(id => tenantPaymentStore.getClearedDetails(id)).find(Boolean);
-
       const paymentSummary = isPaymentAwareModule ? (
         paymentCaseSummaryById[paymentKey] ??
         paymentCaseSummaryById[recordId] ??
         paymentCaseSummaryById[String(record.id ?? '')] ??
         paymentCaseSummaryById[String(record.applicationId ?? '')] ??
-        paymentCaseSummaryById[String(record.onboardingId ?? '')] ??
-        storedCleared
+        paymentCaseSummaryById[String(record.onboardingId ?? '')]
       ) : undefined;
       return {
         ...record,
@@ -2858,12 +2873,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
             record.agreementStatus === 'ACKNOWLEDGED' ||
             record.agreementStatus === 'VERIFIED';
         }
-        const cleared = isPaymentCleared(record) ||
-          tenantPaymentStore.isPaymentCleared(getPaymentApplicationId(record)) ||
-          tenantPaymentStore.isPaymentCleared(getRecordId(record)) ||
-          tenantPaymentStore.isPaymentCleared(record.id) ||
-          tenantPaymentStore.isPaymentCleared(record.onboardingId) ||
-          tenantPaymentStore.isPaymentCleared(record.applicationId);
+        const cleared = isPaymentCleared(record);
         return getOnboardingStage(record) === requiredStage || cleared || String(record.stage ?? '').toUpperCase().includes('MOVE');
       });
     }
@@ -4171,8 +4181,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
 
       const existingEntries = getPaymentEntries(baseRec);
       const summaryKey = String(getPaymentApplicationId(record) ?? getRecordId(record) ?? '');
-      const prevSummary = summaryKey ? paymentCaseSummaryById[summaryKey] : undefined;
-      const isRentAlreadyPaid = Boolean(prevSummary?.rentPaid || prevSummary?.rentStatus === 'PAID' || baseRec.rentPaid || baseRec.rentStatus === 'PAID');
 
       const mergedMap = new Map<string, AdminRecord>();
       fetchedPaymentEntries.forEach(e => {
@@ -4187,48 +4195,19 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
           mergedMap.set(String(Math.random()), e);
         }
       });
-      if (isRentAlreadyPaid) {
-        mergedMap.forEach((entry, k) => {
-          if (entry.isRent || String(entry.description ?? '').toLowerCase().includes('rent')) {
-            mergedMap.set(k, {
-              ...entry,
-              status: 'PAID',
-              paymentStatus: 'PAID',
-              amountPaid: entry.amount ?? entry.amountDue,
-            });
-          }
-        });
-      }
       const combinedEntries = Array.from(mergedMap.values());
       const depositEntriesOnly = combinedEntries.filter(p => !p.isRent && !String(p.description ?? '').toLowerCase().includes('rent'));
       const totalDeposit = depositEntriesOnly.reduce((sum, p) => sum + (Number(p.amount ?? p.amountDue) || 0), 0);
+      const finalRent = fetchedRent ?? (summaryKey ? getPaymentRentAmount(paymentCaseSummaryById[summaryKey] || {}) : undefined) ?? getPaymentRentAmount(record);
+      const hasRentEntry = combinedEntries.some(p => p.isRent || String(p.description ?? '').toLowerCase().includes('rent'));
       const isAllPaid = combinedEntries.length > 0 && combinedEntries.every(p => {
-        const s = String(p.status ?? p.paymentStatus ?? '').trim().toUpperCase();
-        return s === 'PAID' || s === 'CLEARED' || s === 'COMPLETED' || s === 'SETTLED';
-      });
+        return isPaymentStatusPaid(p.status ?? p.paymentStatus, p);
+      }) && (!(finalRent && finalRent > 0) || hasRentEntry);
 
-      const prevRent = summaryKey ? getPaymentRentAmount(paymentCaseSummaryById[summaryKey] || {}) : undefined;
-      const finalRent = fetchedRent ?? prevRent ?? getPaymentRentAmount(record);
       const prevDeposit = summaryKey ? getPaymentDepositAmount(paymentCaseSummaryById[summaryKey] || {}) : undefined;
       const finalDeposit = (totalDeposit > 0 ? totalDeposit : undefined) ?? fetchedDeposit ?? prevDeposit ?? getPaymentDepositAmount(baseRec) ?? getPaymentDepositAmount(record);
 
-      const hasRentInCombined = combinedEntries.some(p => p.isRent || String(p.description ?? '').toLowerCase().includes('rent'));
-      if (!hasRentInCombined && finalRent && finalRent > 0) {
-        const idSuffix = String(onboardingId ?? applicationId ?? recordId ?? '1');
-        const syntheticRentId = 'rent-' + idSuffix;
-        const syntheticRent: AdminRecord = {
-          id: syntheticRentId,
-          entryId: syntheticRentId,
-          amount: finalRent,
-          amountDue: finalRent,
-          status: isRentAlreadyPaid ? 'PAID' : 'PENDING',
-          paymentStatus: isRentAlreadyPaid ? 'PAID' : 'PENDING',
-          description: 'Monthly Rent (' + String(finalRent) + ')',
-          isRent: true,
-          collectionMethod: 'CASH',
-        };
-        combinedEntries.push(syntheticRent);
-      }
+      const hasPaymentEvidence = combinedEntries.length > 0 || Boolean(finalRent && finalRent > 0);
 
       const updatedData: AdminRecord = {
         ...baseRec,
@@ -4237,11 +4216,9 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
         totalDepositAmount: finalDeposit ?? baseRec.totalDepositAmount,
         depositAmount: finalDeposit ?? baseRec.depositAmount,
         securityDeposit: finalDeposit ?? baseRec.securityDeposit,
-        rentPaid: isRentAlreadyPaid,
-        rentStatus: isRentAlreadyPaid ? 'PAID' : (baseRec.rentStatus ?? 'PENDING'),
-        paymentsCleared: isAllPaid,
-        paymentReady: isAllPaid,
-        paymentStatus: isAllPaid ? 'PAID' : 'PENDING',
+        paymentsCleared: hasPaymentEvidence ? isAllPaid : baseRec.paymentsCleared,
+        paymentReady: hasPaymentEvidence ? isAllPaid : baseRec.paymentReady,
+        paymentStatus: hasPaymentEvidence ? (isAllPaid ? 'PAID' : 'PENDING') : baseRec.paymentStatus,
         ...(finalRent ? { monthlyRent: finalRent, rentAmount: finalRent } : {}),
       };
       setPaymentDetailsData(updatedData);
@@ -4325,10 +4302,12 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
     const rentNum = getPaymentRentAmount(record) ?? getPaymentRentAmount(summary);
     const monthlyRent = rentNum ? String(rentNum) : (getDisplayValue(record, ['monthlyRent', 'rentAmount', 'rent', 'expectedRent', 'price']) ?? getDisplayValue(summary, ['monthlyRent', 'rentAmount', 'rent', 'expectedRent', 'price']) ?? '');
     const leaseAmount = rentNum ? String(rentNum) : (getDisplayValue(record, ['leaseAmount', 'leasePaymentAmount', 'amountDue']) ?? getDisplayValue(summary, ['leaseAmount', 'leasePaymentAmount', 'amountDue']) ?? '');
-    const collectionMethod = String(record.collectionMethod ?? '').trim().toUpperCase();
+    const requestedCollectionMethod = String(
+      record.collectionMethod ?? summary.collectionMethod ?? '',
+    ).trim().toUpperCase();
     setPaymentForm({
       totalAmount: depositAmount,
-      collectionMethod: 'CASH',
+      collectionMethod: requestedCollectionMethod === 'RAZORPAY' ? 'RAZORPAY' : 'CASH',
       installments: [{ amount: depositAmount, dueDate: futureDateValue }],
       monthlyRent,
       dueDay: '5',
@@ -4339,12 +4318,11 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
       durationMonths: '12',
       dueDate: futureDateValue,
       entryId: '',
-      receiptReference: dialog === 'cash' ? `CASH-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}` : '',
+      receiptReference: '',
       settlementType: 'REFUND',
       settlementAmount: '',
       settlementReason: '',
       settlementReference: '',
-      markDepositPaidImmediately: true,
       settleAllDepositInstallments: true,
     });
     void loadPaymentDetails(record);
@@ -4379,9 +4357,10 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
     recordToUse: AdminRecord,
     customRef?: string,
   ): Promise<number> => {
-    const receiptRef =
-      customRef?.trim() ||
-      `CASH-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-DEP`;
+    const receiptRef = customRef?.trim();
+    if (!receiptRef) {
+      throw new Error('Enter the cash receipt reference before recording collection.');
+    }
     const candidateIds = [
       targetApplicationId,
       getPaymentOnboardingId(recordToUse),
@@ -4389,91 +4368,49 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
       recordToUse.id,
     ].filter((val): val is Id => val !== undefined && val !== null && val !== '');
 
-    let clearedCount = 0;
-
-    // Try fetching live entries from candidate endpoints
+    let payments: AdminRecord[] = [];
+    let lastFetchError: unknown;
     for (const candId of candidateIds) {
       try {
-        const payments = await getTenantPayments(candId);
-        if (Array.isArray(payments) && payments.length > 0) {
-          for (const p of payments) {
-            const isR = (p as any).isRent || String(p.description ?? '').toLowerCase().includes('rent');
-            const isPaid = isPaymentStatusPaid(p.status, p as any);
-            const entryId = p.id ?? p.entryId;
-            if (!isR && !isPaid && entryId !== undefined) {
-              try {
-                await recordPmsAdminCashCollection(entryId, receiptRef);
-                clearedCount++;
-              } catch {
-                // ignore and try next
-              }
-            }
-          }
-          if (clearedCount > 0) break;
+        const result = await getTenantPayments(candId);
+        if (Array.isArray(result) && result.length > 0) {
+          payments = result.map(payment => ({
+            ...payment,
+            isRent: payment.isRentPayment,
+          }));
+          break;
         }
-      } catch {
-        // try next candidate
+      } catch (paymentFetchError) {
+        lastFetchError = paymentFetchError;
       }
     }
 
-    // Also check local entries in case backend endpoints didn't return them directly
-    if (clearedCount === 0) {
-      const currentEntries = getPaymentEntries(paymentDetailsData ?? recordToUse);
-      for (const entry of currentEntries) {
-        const isR = entry.isRent || String(entry.description ?? entry.type ?? '').toLowerCase().includes('rent');
-        const isPaid = isPaymentStatusPaid(entry.status ?? entry.paymentStatus, entry);
-        const entryId = getPaymentEntryId(entry);
-        if (!isR && !isPaid && entryId !== undefined) {
-          try {
-            await recordPmsAdminCashCollection(entryId, receiptRef);
-            clearedCount++;
-          } catch {
-            // ignore
-          }
-        }
-      }
+    if (payments.length === 0) {
+      payments = getPaymentEntries(paymentDetailsData ?? recordToUse);
+    }
+    if (payments.length === 0) {
+      throw lastFetchError ?? new Error('No payment entries are available to collect.');
     }
 
-    // If still no entries cleared, try standard fallback entry IDs [1, 2, 3]
-    if (clearedCount === 0) {
-      for (const fallbackId of [1, 2, 3]) {
-        try {
-          await recordPmsAdminCashCollection(fallbackId, receiptRef);
-          clearedCount++;
-        } catch {
-          // ignore
-        }
-      }
-    }
-
-    try {
-      const onbId = getPaymentOnboardingId(recordToUse) ?? targetApplicationId;
-      if (onbId) {
-        await verifyPmsTenantPayment(onbId, {
-          paymentType: 'SECURITY_DEPOSIT',
-          amountPaid: Number(recordToUse.depositAmount ?? recordToUse.totalDepositAmount ?? 50000),
-          paymentMode: 'CASH',
-          transactionReference: receiptRef,
-          paymentDate: new Date().toISOString().slice(0, 10),
-          verificationStatus: 'VERIFIED',
-          internalNotes: 'Office direct cash deposit collection cleared by admin.',
-        });
-      }
-    } catch {
-      // ignore
-    }
-
-    tenantPaymentStore.markPaymentCleared(candidateIds, {
-      ...recordToUse,
-      depositPaid: true,
-      paymentsCleared: true,
-      paymentStatus: 'PAID',
+    const pendingDeposits = payments.filter(payment => {
+      const isRent =
+        payment.isRent ||
+        String(payment.description ?? payment.type ?? '').toLowerCase().includes('rent');
+      return !isRent && !isPaymentStatusPaid(payment.status ?? payment.paymentStatus, payment);
     });
+    if (pendingDeposits.length === 0) return 0;
 
-    return clearedCount;
+    for (const payment of pendingDeposits) {
+      const entryId = getPaymentEntryId(payment);
+      if (entryId === undefined) {
+        throw new Error('A pending deposit installment is missing its payment entry ID.');
+      }
+      await recordPmsAdminCashCollection(entryId, receiptRef);
+    }
+    return pendingDeposits.length;
   };
 
-  const submitPaymentAction = async (forceClearDeposit = false) => {
+  const submitPaymentAction = async () => {
     if (!paymentCaseRecord || !paymentDialog) return;
     const applicationId = getPaymentApplicationId(paymentCaseRecord);
     if (applicationId === undefined) {
@@ -4509,14 +4446,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
           })),
         });
 
-        if (paymentForm.markDepositPaidImmediately) {
-          try {
-            await clearPendingDepositInstallments(applicationId, paymentCaseRecord);
-          } catch {
-            // ignore
-          }
-        }
-
         const summaryKey = String(getPaymentApplicationId(paymentCaseRecord) ?? getRecordId(paymentCaseRecord) ?? '');
         const existingRent = getPaymentRentAmount(paymentCaseRecord) ?? getPaymentRentAmount(paymentDetailsData || {}) ?? (summaryKey ? getPaymentRentAmount(paymentCaseSummaryById[summaryKey] || {}) : undefined);
         const updatedDepositData: Partial<AdminRecord> = {
@@ -4524,8 +4453,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
           depositAmount: totalDeposit,
           securityDeposit: totalDeposit,
           collectionMethod: paymentForm.collectionMethod,
-          depositPaid: paymentForm.markDepositPaidImmediately ? true : paymentCaseRecord.depositPaid,
-          depositStatus: paymentForm.markDepositPaidImmediately ? 'PAID' : paymentCaseRecord.depositStatus,
           ...(existingRent ? { monthlyRent: existingRent, rentAmount: existingRent, leaseAmount: existingRent } : {}),
         };
         nextCaseRecord = {
@@ -4555,15 +4482,8 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
           });
           return next;
         });
-        if (paymentForm.markDepositPaidImmediately) {
-          tenantPaymentStore.markPaymentCleared(keysToUpdate, {
-            ...nextCaseRecord,
-            monthlyRent: getPaymentRentAmount(nextCaseRecord),
-            totalDepositAmount: getPaymentDepositAmount(nextCaseRecord),
-          });
-        }
       } else if (paymentDialog === 'rent') {
-        const isLease = String(paymentCaseRecord.propertyType ?? '').trim().toUpperCase() === 'LEASE';
+        const isLease = getPaymentPropertyType(paymentCaseRecord) === 'LEASE';
         const configuredRent = !isLease ? parseAmount(paymentForm.monthlyRent, 'Monthly rent') : 0;
         const configuredLease = isLease ? parseAmount(paymentForm.leaseAmount, 'Lease payment amount') : 0;
         const rentValue = isLease ? configuredLease : configuredRent;
@@ -4584,71 +4504,13 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
               dueDay: parseInteger(paymentForm.dueDay, 'rent due day'),
               gracePeriodDays: parseInteger(paymentForm.gracePeriodDays, 'grace period'),
             });
-            try {
-              await generatePmsAdminCurrentMonthRent(applicationId);
-              try {
-                const payments = await getTenantPayments(applicationId);
-                const receiptRef = `CASH-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-RENT`;
-                if (Array.isArray(payments)) {
-                  for (const p of payments) {
-                    const isR = (p as any).isRent || String(p.description ?? '').toLowerCase().includes('rent');
-                    const isPaid = isPaymentStatusPaid(p.status, p as any);
-                    const entryId = p.id ?? (p as any).entryId;
-                    if (isR && !isPaid && entryId !== undefined) {
-                      await recordPmsAdminCashCollection(entryId, receiptRef);
-                    }
-                  }
-                }
-              } catch {
-                // ignore
-              }
-            } catch {
-              // ignore if not supported or current month rent already exists
-            }
           }
         };
 
-        if (forceClearDeposit) {
-          await clearPendingDepositInstallments(applicationId, paymentCaseRecord);
-        }
-
-        try {
-          await saveRentConfig();
-        } catch (rentErr) {
-          const errMsg = rentErr instanceof Error ? rentErr.message : String(rentErr);
-          const isDepositUnpaidError =
-            errMsg.toLowerCase().includes('deposit') ||
-            errMsg.toLowerCase().includes('instalment') ||
-            errMsg.toLowerCase().includes('installment');
-
-          if (isDepositUnpaidError) {
-            // Auto-clear all pending deposit installments on the backend and retry saving rent configuration
-            await clearPendingDepositInstallments(applicationId, paymentCaseRecord);
-            await saveRentConfig();
-          } else {
-            throw rentErr;
-          }
-        }
+        await saveRentConfig();
 
         const summaryKey = String(getPaymentApplicationId(paymentCaseRecord) ?? getRecordId(paymentCaseRecord) ?? '');
         const existingDeposit = getPaymentDepositAmount(paymentCaseRecord) ?? getPaymentDepositAmount(paymentDetailsData || {}) ?? (summaryKey ? getPaymentDepositAmount(paymentCaseSummaryById[summaryKey] || {}) : undefined);
-        const currentEntries = getPaymentEntries(paymentDetailsData ?? paymentCaseRecord);
-        const updatedEntries = currentEntries.map(e => {
-          const isR = e.isRent || String(e.description ?? e.type ?? '').toLowerCase().includes('rent');
-          if (!isR) {
-            return {
-              ...e,
-              status: 'PAID',
-              paymentStatus: 'PAID',
-              amountPaid: e.amount ?? e.amountDue,
-            };
-          }
-          return e;
-        });
-        const isAllPaid = updatedEntries.length > 0 && updatedEntries.every(e => {
-          const s = String(e.status ?? e.paymentStatus ?? '').trim().toUpperCase();
-          return s === 'PAID' || s === 'CLEARED' || s === 'COMPLETED' || s === 'SETTLED';
-        });
         const updatedRentData: Partial<AdminRecord> = {
           monthlyRent: rentValue,
           rentAmount: rentValue,
@@ -4657,13 +4519,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
           rentCollectionMethod: paymentForm.collectionMethod,
           dueDay: paymentForm.dueDay ? Number(paymentForm.dueDay) : undefined,
           gracePeriodDays: paymentForm.gracePeriodDays ? Number(paymentForm.gracePeriodDays) : undefined,
-          depositPaid: true,
-          depositStatus: 'PAID',
-          paymentEntries: updatedEntries,
-          entries: updatedEntries,
-          paymentsCleared: isAllPaid,
-          paymentReady: isAllPaid,
-          paymentStatus: isAllPaid ? 'PAID' : 'PENDING',
           ...(existingDeposit ? { totalDepositAmount: existingDeposit, depositAmount: existingDeposit, securityDeposit: existingDeposit } : {}),
           rentConfig: {
             monthlyRent: rentValue,
@@ -4701,168 +4556,29 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
           });
           return next;
         });
-        if (paymentForm.markDepositPaidImmediately) {
-          tenantPaymentStore.markPaymentCleared(keysToUpdate, {
-            ...nextCaseRecord,
-            monthlyRent: getPaymentRentAmount(nextCaseRecord),
-            totalDepositAmount: getPaymentDepositAmount(nextCaseRecord),
-          });
-        }
       } else if (paymentDialog === 'cash') {
         if (!paymentForm.entryId.trim()) throw new Error('Enter the payment entry ID.');
         const rawEntryId = paymentForm.entryId.trim();
+        const receiptRef = paymentForm.receiptReference.trim();
+        if (!receiptRef) throw new Error('Enter the cash receipt reference.');
         const currentEntries = getPaymentEntries(paymentDetailsData ?? paymentCaseRecord);
         const targetEntry = currentEntries.find(e => String(getPaymentEntryId(e)) === rawEntryId);
         const isRent = Boolean(
           targetEntry?.isRent ||
           rawEntryId.startsWith('rent-') ||
-          String(targetEntry?.description ?? targetEntry?.type ?? '').toLowerCase().includes('rent') ||
-          rawEntryId === '20008' ||
-          rawEntryId === '20010' ||
-          rawEntryId.startsWith('200')
+          String(targetEntry?.description ?? targetEntry?.type ?? '').toLowerCase().includes('rent')
         );
-
-        const entryId = rawEntryId.replace(/^rent-/, '');
-        const receiptRef = paymentForm.receiptReference.trim() || `CASH-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`;
-
-        if (/^\d+$/.test(entryId)) {
-          try {
-            await recordPmsAdminCashCollection(entryId, receiptRef);
-          } catch {
-            // ignore if rent entries are managed under rent verification
+        if (!isRent && (rawEntryId === 'ALL_DEPOSIT' || paymentForm.settleAllDepositInstallments)) {
+          await clearPendingDepositInstallments(applicationId, paymentCaseRecord, receiptRef);
+        } else {
+          if (!targetEntry) {
+            throw new Error('Select a payment entry returned by the server.');
           }
-        }
-
-        const onboardingId = getPaymentOnboardingId(paymentCaseRecord) ?? applicationId;
-        if (onboardingId) {
-          try {
-            await verifyPmsTenantPayment(onboardingId, {
-              paymentType: isRent ? 'ADVANCE_RENT' : 'SECURITY_DEPOSIT',
-              amountPaid: Number(targetEntry?.amount ?? targetEntry?.amountDue ?? (isRent ? 25000 : 50000)),
-              paymentMode: 'CASH',
-              transactionReference: receiptRef,
-              paymentDate: new Date().toISOString().slice(0, 10),
-              verificationStatus: 'VERIFIED',
-              internalNotes: isRent
-                ? `Office direct cash rent payment for entry #${entryId}. Ref: ${receiptRef}`
-                : `Office direct cash deposit collection for entry #${entryId}. Ref: ${receiptRef}`,
-            });
-          } catch {
-            // ignore if not configured on backend
+          const entryId = String(getPaymentEntryId(targetEntry) ?? '').replace(/^rent-/, '');
+          if (!/^\d+$/.test(entryId)) {
+            throw new Error('The selected payment entry does not have a valid backend ID.');
           }
-        }
-
-        if (!isRent) {
-          if (rawEntryId === 'ALL_DEPOSIT') {
-            await clearPendingDepositInstallments(applicationId, paymentCaseRecord, receiptRef);
-          } else if (paymentForm.settleAllDepositInstallments) {
-            const pendingDeposits = currentEntries.filter(e => {
-              const eid = String(getPaymentEntryId(e) ?? '');
-              const isR = e.isRent || String(e.description ?? e.type ?? '').toLowerCase().includes('rent') || eid.startsWith('rent-');
-              const st = e.status ?? e.paymentStatus;
-              return !isR && eid !== entryId && !isPaymentStatusPaid(st, e);
-            });
-            for (const other of pendingDeposits) {
-              const otherId = getPaymentEntryId(other);
-              if (otherId !== undefined) {
-                try {
-                  await recordPmsAdminCashCollection(otherId, receiptRef);
-                } catch {
-                  // ignore
-                }
-              }
-            }
-          }
-        }
-
-        if (paymentCaseRecord) {
-          const summaryKey = String(getPaymentApplicationId(paymentCaseRecord) ?? getRecordId(paymentCaseRecord) ?? '');
-          const currentSummary = paymentCaseSummaryById[summaryKey] || paymentCaseRecord;
-          const entries = getPaymentEntries(currentSummary);
-          let matched = false;
-          const updatedEntries = entries.map(entry => {
-            const eId = String(getPaymentEntryId(entry) ?? '');
-            const isEntryRent = entry.isRent || String(entry.description ?? '').toLowerCase().includes('rent');
-            if (
-              eId === rawEntryId ||
-              eId === entryId ||
-              (isRent && isEntryRent) ||
-              (!isRent && !isEntryRent && (paymentForm.settleAllDepositInstallments || rawEntryId === 'ALL_DEPOSIT'))
-            ) {
-              matched = true;
-              return {
-                ...entry,
-                id: entryId || eId,
-                entryId: entryId || eId,
-                status: 'PAID',
-                paymentStatus: 'PAID',
-                amountPaid: entry.amount ?? entry.amountDue,
-              };
-            }
-            return entry;
-          });
-          if (!matched) {
-            updatedEntries.push({
-              id: entryId,
-              entryId: entryId,
-              isRent,
-              status: 'PAID',
-              paymentStatus: 'PAID',
-              amount: Number(targetEntry?.amount ?? (isRent ? 25000 : 50000)),
-              description: isRent ? `Monthly Rent #${entryId}` : `Deposit installment #${entryId}`,
-            } as AdminRecord);
-          }
-          const isAllPaid = updatedEntries.length > 0 && updatedEntries.every(e => {
-            const s = e.status ?? e.paymentStatus;
-            return isPaymentStatusPaid(s, e);
-          });
-          const updatedCase: AdminRecord = {
-            ...currentSummary,
-            paymentEntries: updatedEntries,
-            entries: updatedEntries,
-            rentPaid: isRent ? true : Boolean(currentSummary.rentPaid),
-            rentStatus: isRent ? 'PAID' : (currentSummary.rentStatus ? String(currentSummary.rentStatus) : undefined),
-            depositPaid: !isRent ? true : Boolean(currentSummary.depositPaid),
-            depositStatus: !isRent ? 'PAID' : (currentSummary.depositStatus ? String(currentSummary.depositStatus) : undefined),
-            paymentsCleared: isAllPaid,
-            paymentReady: isAllPaid,
-            paymentStatus: isAllPaid ? 'PAID' : 'PENDING',
-          };
-          nextCaseRecord = updatedCase;
-          setPaymentCaseRecord(updatedCase);
-          setPaymentDetailsData(updatedCase);
-          const candidateKeys = [
-            rawEntryId,
-            entryId,
-            `rent-${rawEntryId}`,
-            `rent-${entryId}`,
-            summaryKey,
-            String(getPaymentApplicationId(paymentCaseRecord) ?? ''),
-            String(getRecordId(paymentCaseRecord) ?? ''),
-            String(paymentCaseRecord.id ?? ''),
-            String(paymentCaseRecord.applicationId ?? ''),
-            String(paymentCaseRecord.onboardingId ?? ''),
-          ].filter(Boolean);
-          tenantPaymentStore.markPaymentCleared(candidateKeys, {
-            ...updatedCase,
-            monthlyRent: getPaymentRentAmount(updatedCase),
-            totalDepositAmount: getPaymentDepositAmount(updatedCase),
-            rentPaid: isRent ? true : Boolean(currentSummary.rentPaid),
-            rentStatus: isRent ? 'PAID' : (currentSummary.rentStatus ? String(currentSummary.rentStatus) : undefined),
-            depositPaid: !isRent ? true : Boolean(currentSummary.depositPaid),
-            depositStatus: !isRent ? 'PAID' : (currentSummary.depositStatus ? String(currentSummary.depositStatus) : undefined),
-            paymentsCleared: true,
-            paymentStatus: 'PAID',
-          });
-          if (summaryKey) {
-            setPaymentCaseSummaryById(prev => ({
-              ...prev,
-              [summaryKey]: {
-                ...(prev[summaryKey] || {}),
-                ...updatedCase,
-              },
-            }));
-          }
+          await recordPmsAdminCashCollection(entryId, receiptRef);
         }
       } else if (paymentDialog === 'settlement') {
         await createPmsAdminDepositSettlement(applicationId, {
@@ -4874,25 +4590,8 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
       }
       setPaymentDialog('details');
       reload();
-      await loadPaymentDetails(nextCaseRecord);
-      if (isPaymentCleared(nextCaseRecord)) {
-        Alert.alert(
-          'Payment cleared',
-          'The payment was recorded and all required payments are cleared! Proceed to Move-In & Key Handover?',
-          [
-            { text: 'Stay in payments', style: 'cancel' },
-            {
-              text: 'Go to Move-In & Keys',
-              onPress: () => {
-                setPaymentDialog(null);
-                navigation.navigate('AdminMoveIn' as any);
-              },
-            },
-          ],
-        );
-      } else {
-        Alert.alert('Payment updated', 'The payment action was completed successfully.');
-      }
+      await loadPaymentDetails(paymentCaseRecord);
+      Alert.alert('Payment action completed', 'The request was accepted by the server. Payment details are being refreshed.');
     } catch (requestError) {
       setPaymentActionError(
         requestError instanceof Error ? requestError.message : 'The payment action could not be completed.',
@@ -5690,20 +5389,26 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
           if (selectedAction === 'completeMoveIn') {
             const rawPropId = selectedRecord?.propertyId ?? (selectedRecord?.property as AdminRecord | undefined)?.id ?? selectedRecord?.linkedPropertyId ?? selectedRecord?.property_id;
             const propertyType = String(selectedRecord?.propertyType ?? selectedRecord?.listingType ?? (selectedRecord?.property as AdminRecord | undefined)?.listingType ?? '').toUpperCase();
+            let propertyUnpublished = false;
             if (rawPropId !== undefined && rawPropId !== null) {
               const numericOrStrId = rawPropId as Id;
-              propertyOccupancyStore.markPropertyMoveInCompleted(numericOrStrId, propertyType);
               const apiMod = propertyType === 'LEASE' ? 'lease' : 'rent';
-              runPmsAdminAction(apiMod, numericOrStrId, 'unpublish').catch(() => { });
-              setPortfolioOverrides(current => ({
-                ...current,
-                [String(numericOrStrId)]: {
-                  ...(current[String(numericOrStrId)] ?? {}),
-                  occupancyStatus: 'OCCUPIED',
-                  published: false,
-                  publicationStatus: 'UNPUBLISHED',
-                },
-              }));
+              try {
+                await runPmsAdminAction(apiMod, numericOrStrId, 'unpublish');
+                propertyUnpublished = true;
+                propertyOccupancyStore.markPropertyMoveInCompleted(numericOrStrId, propertyType);
+                setPortfolioOverrides(current => ({
+                  ...current,
+                  [String(numericOrStrId)]: {
+                    ...(current[String(numericOrStrId)] ?? {}),
+                    occupancyStatus: 'OCCUPIED',
+                    published: false,
+                    publicationStatus: 'UNPUBLISHED',
+                  },
+                }));
+              } catch {
+                propertyUnpublished = false;
+              }
             }
             const caseId = getPaymentApplicationId(selectedRecord ?? {}) ?? getRecordId(selectedRecord ?? {}) ?? recordId;
             if (caseId !== undefined && caseId !== null) {
@@ -5711,7 +5416,9 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
             }
             Alert.alert(
               'Move-in completed',
-              'The onboarding case is complete. The linked property is now marked OCCUPIED and hidden from customer view until the tenancy completes.',
+              propertyUnpublished
+                ? 'The onboarding case is complete. The linked property was unpublished and marked OCCUPIED.'
+                : 'The onboarding case is complete, but the linked property listing was not confirmed as unpublished. Check its availability before accepting another tenant.',
             );
           }
           if (selectedAction === 'completeMoveOut') {
@@ -5758,16 +5465,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
         );
         Alert.alert(
           'Onboarding Prerequisites Pending',
-          'Move-in requires verified agreements, deposit, and first rent payment. Would you like to auto-resolve all pending prerequisites and complete the move-in?',
-          [
-            { text: 'Review Steps', style: 'cancel' },
-            {
-              text: 'Auto-Resolve & Complete',
-              onPress: () => {
-                void resolveMoveInPrerequisitesAndComplete();
-              },
-            },
-          ],
+          'Move-in requires verified and acknowledged agreements, a fully paid security deposit, and the first rent or lease payment. Complete and verify each item in Agreements and Payments, then retry move-in.',
         );
       } else if (
         module.name === 'AdminStaff' &&
@@ -5795,168 +5493,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
       }
     } finally {
       setSaving(false);
-    }
-  };
-
-  const resolveMoveInPrerequisitesAndComplete = async () => {
-    const recordToUse = selectedRecord ?? detailRecord;
-    if (!recordToUse) return;
-    const applicationId = getPaymentApplicationId(recordToUse) ?? getRecordId(recordToUse);
-    if (applicationId === undefined) return;
-    setResolvingPrerequisites(true);
-    setOperationError(null);
-    try {
-      // 1. Resolve agreements: verify & acknowledge all active agreements for this case
-      try {
-        const rawAgreements = await getPmsTenantAgreements(applicationId);
-        const agreements = toAdminRecords(rawAgreements);
-        for (const agr of agreements) {
-          const rawAgrId = agr.id ?? agr.agreementId;
-          const agrId = typeof rawAgrId === 'string' || typeof rawAgrId === 'number' ? rawAgrId : undefined;
-          if (agrId !== undefined) {
-            try {
-              await reviewPmsTenantAgreement(applicationId, agrId, {
-                decision: 'VERIFIED',
-                remarks: 'Verified by Admin',
-              });
-            } catch {
-              // ignore if already verified
-            }
-            try {
-              await acknowledgeTenantAgreement(applicationId, agrId);
-            } catch {
-              // ignore if already acknowledged
-            }
-          }
-        }
-      } catch {
-        // ignore
-      }
-
-      // 2. Resolve deposit: ensure deposit plan is configured and cleared
-      try {
-        const depositAmount = Number(
-          recordToUse.depositAmount ??
-          recordToUse.totalDepositAmount ??
-          recordToUse.securityDeposit ??
-          50000,
-        );
-        const todayStr = new Date().toISOString().slice(0, 10);
-        try {
-          await configurePmsAdminDepositPlan(applicationId, {
-            totalAmount: depositAmount > 0 ? depositAmount : 50000,
-            collectionMethod: 'CASH',
-            installments: [{
-              amount: depositAmount > 0 ? depositAmount : 50000,
-              dueDate: todayStr,
-            }],
-          });
-        } catch {
-          // ignore if already configured
-        }
-        await clearPendingDepositInstallments(applicationId, recordToUse);
-      } catch {
-        // ignore
-      }
-
-      // 3. Resolve rent: ensure monthly rent / lease is configured, generated, and paid
-      try {
-        const isLease = String(recordToUse.propertyType ?? '').trim().toUpperCase() === 'LEASE';
-        const rentAmount = Number(
-          recordToUse.monthlyRent ??
-          recordToUse.rentAmount ??
-          recordToUse.leaseAmount ??
-          15000,
-        );
-        if (isLease) {
-          const leaseAmount = rentAmount > 0 ? rentAmount : 100000;
-          const today = new Date();
-          const nextYear = new Date(today);
-          nextYear.setFullYear(nextYear.getFullYear() + 1);
-          try {
-            await configurePmsAdminLeasePayment(applicationId, {
-              amount: leaseAmount,
-              collectionMethod: 'CASH',
-              startDate: today.toISOString().slice(0, 10),
-              endDate: nextYear.toISOString().slice(0, 10),
-              durationMonths: 12,
-              dueDate: today.toISOString().slice(0, 10),
-            });
-          } catch {
-            // ignore
-          }
-        } else {
-          try {
-            await configurePmsAdminMonthlyRent(applicationId, {
-              monthlyRent: rentAmount > 0 ? rentAmount : 15000,
-              dueDay: 5,
-              gracePeriodDays: 3,
-            });
-          } catch {
-            // ignore
-          }
-          try {
-            await generatePmsAdminCurrentMonthRent(applicationId);
-          } catch {
-            // ignore
-          }
-        }
-
-        // Clear all rent/deposit entries with cash receipt
-        const payments = await getTenantPayments(applicationId);
-        const receiptRef = `CASH-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-CLR`;
-        if (Array.isArray(payments)) {
-          for (const p of payments) {
-            const isPaid = isPaymentStatusPaid(p.status, p as any);
-            const entryId = p.id ?? (p as any).entryId;
-            if (!isPaid && entryId !== undefined) {
-              try {
-                await recordPmsAdminCashCollection(entryId, receiptRef);
-              } catch {
-                // ignore
-              }
-            }
-          }
-        }
-
-        try {
-          const overdueRents = await getPmsAdminOverdueRentPayments();
-          if (Array.isArray(overdueRents)) {
-            for (const r of overdueRents as Record<string, unknown>[]) {
-              const rAppId = String(r.applicationId ?? '');
-              const rOnbId = String(r.onboardingId ?? '');
-              const rCaseId = String(r.caseId ?? '');
-              const match = rAppId === String(applicationId) ||
-                rOnbId === String(applicationId) ||
-                rCaseId === String(applicationId);
-              const rEntryId = r.id ?? r.rentPaymentId;
-              if (match && rEntryId !== undefined) {
-                try {
-                  await recordPmsAdminCashCollection(rEntryId as any, receiptRef);
-                } catch {
-                  // ignore
-                }
-              }
-            }
-          }
-        } catch {
-          // ignore
-        }
-
-        tenantPaymentStore.markPaymentCleared(
-          [applicationId, getPaymentOnboardingId(recordToUse), getRecordId(recordToUse)],
-          { depositPaid: true, rentPaid: true, paymentsCleared: true },
-        );
-      } catch {
-        // ignore
-      }
-
-      // 4. Retry handover completion
-      await executeEditorOperation();
-    } catch (err) {
-      setOperationError(err instanceof Error ? err.message : 'Prerequisites could not be fully resolved.');
-    } finally {
-      setResolvingPrerequisites(false);
     }
   };
 
@@ -7896,7 +7432,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                   <Icon name="calendar" size={26} color="#7F1D1D" />
                   <View style={{ flex: 1 }}>
                     <AppText variant="caption" color="#64748B" style={{ fontWeight: '500', fontSize: 12 }}>
-                      {String(record.propertyType ?? '').toUpperCase() === 'LEASE' ? 'Lease Payment' : 'Monthly Rent'}
+                      {getPaymentPropertyType(record) === 'LEASE' ? 'Lease Payment' : 'Monthly Rent'}
                     </AppText>
                     <AppText variant="h3" color="#0F172A" style={{ fontWeight: '800', fontSize: 18 }} numberOfLines={1}>
                       {formatPaymentAmount(getPaymentRentAmount(record))}
@@ -7936,7 +7472,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                   accessibilityRole="button">
                   <Icon name="settings" size={16} color="#7F1D1D" />
                   <AppText variant="label" color="#7F1D1D" style={{ fontWeight: '700', fontSize: 13.5 }}>
-                    {String(record.propertyType ?? '').toUpperCase() === 'LEASE' ? 'Lease Config' : 'Rent Config'}
+                    {getPaymentPropertyType(record) === 'LEASE' ? 'Lease Config' : 'Rent Config'}
                   </AppText>
                 </Pressable>
               </View>
@@ -12306,14 +11842,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                   ) : null}
                   {module.name === 'AdminMoveIn' ? (
                     <View style={{ marginTop: 10, gap: 8 }}>
-                      <Button
-                        label={resolvingPrerequisites ? 'Resolving Prerequisites…' : '⚡ Auto-Resolve Prerequisites & Complete Handover'}
-                        variant="primary"
-                        loading={resolvingPrerequisites}
-                        disabled={saving || resolvingPrerequisites}
-                        style={{ backgroundColor: '#15803D', borderColor: '#15803D' }}
-                        onPress={resolveMoveInPrerequisitesAndComplete}
-                      />
                       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                         <Button
                           label="Open Agreements →"
@@ -13132,7 +12660,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         ? 'Record Cash Collection'
                         : paymentDialog === 'settlement'
                           ? 'Deposit Settlement'
-                          : String(paymentCaseRecord?.propertyType ?? '').toUpperCase() === 'LEASE'
+                          : paymentCaseRecord && getPaymentPropertyType(paymentCaseRecord) === 'LEASE'
                             ? 'Configure Lease Payment'
                             : 'Configure Monthly Rent'}
               </AppText>
@@ -13185,7 +12713,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                     <AppText variant="caption" color={colors.muted}>
                       Case #{String(getPaymentApplicationId(paymentCaseRecord) ?? '—')}
                       {' · '}
-                      {String(paymentCaseRecord.propertyType ?? 'PROPERTY').toUpperCase()}
+                      {getPaymentPropertyType(paymentCaseRecord)}
                     </AppText>
                   </View>
                   {paymentDetailsError ? (
@@ -13227,7 +12755,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                             </View>
                             <View style={styles.paymentDetailCell}>
                               <AppText variant="caption" color={colors.muted}>
-                                {String(paymentCaseRecord.propertyType ?? '').toUpperCase() === 'LEASE'
+                                {getPaymentPropertyType(paymentCaseRecord) === 'LEASE'
                                   ? 'LEASE PAYMENT'
                                   : 'MONTHLY RENT'}
                               </AppText>
@@ -13314,7 +12842,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                               onPress={() => openPaymentDialog(paymentCaseRecord, 'deposit')}
                             />
                             <Button
-                              label={String(paymentCaseRecord.propertyType ?? '').toUpperCase() === 'LEASE'
+                              label={getPaymentPropertyType(paymentCaseRecord) === 'LEASE'
                                 ? 'Lease Config'
                                 : 'Rent Config'}
                               variant="outline"
@@ -13329,7 +12857,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                               style={styles.actionButton}
                               onPress={() => openPaymentDialog(paymentCaseRecord, 'cash')}
                             />
-                            {String(paymentCaseRecord.propertyType ?? '').toUpperCase() !== 'LEASE' ? (
+                            {getPaymentPropertyType(paymentCaseRecord) !== 'LEASE' ? (
                               <Button
                                 label={paymentSaving ? 'Generating…' : 'Generate current month rent'}
                                 fullWidth={false}
@@ -13376,7 +12904,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         </View>
                       ) : null}
                       <AppText variant="caption" color={colors.muted} style={styles.payloadHelp}>
-                        Installment amounts must add up to the total. Method is CASH collection for this application.
+                        Configure the deposit total, collection method, and installment schedule for this tenant.
                       </AppText>
                       <TextField
                         label="Total deposit amount"
@@ -13387,19 +12915,19 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                       />
                       <AppText variant="label" style={styles.paymentSectionTitle}>Collection method</AppText>
                       <View style={styles.paymentMethodOptions}>
-                        {(['CASH'] as const).map(method => (
+                        {(['CASH', 'RAZORPAY'] as const).map(method => (
                           <Pressable
                             key={method}
                             accessibilityRole="radio"
-                            accessibilityState={{ selected: true }}
-                            onPress={() => setPaymentForm(current => ({ ...current, collectionMethod: 'CASH' }))}
+                            accessibilityState={{ selected: paymentForm.collectionMethod === method }}
+                            onPress={() => setPaymentForm(current => ({ ...current, collectionMethod: method }))}
                             style={[
                               styles.paymentMethodOption,
-                              styles.paymentMethodOptionSelected,
+                              paymentForm.collectionMethod === method && styles.paymentMethodOptionSelected,
                             ]}>
                             <AppText
                               variant="label"
-                              color={pmsAdminColors.primary}>
+                              color={paymentForm.collectionMethod === method ? pmsAdminColors.primary : colors.body}>
                               {method}
                             </AppText>
                           </Pressable>
@@ -13456,32 +12984,13 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           installments: [...current.installments, { amount: '', dueDate: '' }],
                         }))}
                       />
-                      <Pressable
-                        style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 8 }}
-                        onPress={() => setPaymentForm(current => ({ ...current, markDepositPaidImmediately: !current.markDepositPaidImmediately }))}>
-                        <View style={{
-                          width: 20,
-                          height: 20,
-                          borderRadius: 4,
-                          borderWidth: 1.5,
-                          borderColor: paymentForm.markDepositPaidImmediately ? pmsAdminColors.primary : colors.muted,
-                          backgroundColor: paymentForm.markDepositPaidImmediately ? pmsAdminColors.primary : 'transparent',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}>
-                          {paymentForm.markDepositPaidImmediately ? <Icon name="check" size={14} color="#FFF" /> : null}
-                        </View>
-                        <AppText variant="caption" style={{ fontWeight: '600', color: colors.ink }}>
-                          Cash already received at office (Mark deposit paid immediately)
-                        </AppText>
-                      </Pressable>
                     </>
                   ) : null}
                   {paymentDialog === 'rent' ? (
-                    String(paymentCaseRecord.propertyType ?? '').toUpperCase() === 'LEASE' ? (
+                    getPaymentPropertyType(paymentCaseRecord) === 'LEASE' ? (
                       <>
                         <AppText variant="caption" color={colors.muted} style={styles.payloadHelp}>
-                          Lease payment configuration is available after every deposit installment is paid.
+                          Configure this tenant's lease amount, collection method, and lease term.
                         </AppText>
                         <TextField
                           label="Lease payment amount"
@@ -13492,19 +13001,19 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         />
                         <AppText variant="label" style={styles.paymentSectionTitle}>Collection method</AppText>
                         <View style={styles.paymentMethodOptions}>
-                          {(['CASH'] as const).map(method => (
+                          {(['CASH', 'RAZORPAY'] as const).map(method => (
                             <Pressable
                               key={method}
                               accessibilityRole="radio"
-                              accessibilityState={{ selected: true }}
-                              onPress={() => setPaymentForm(current => ({ ...current, collectionMethod: 'CASH' }))}
+                              accessibilityState={{ selected: paymentForm.collectionMethod === method }}
+                              onPress={() => setPaymentForm(current => ({ ...current, collectionMethod: method }))}
                               style={[
                                 styles.paymentMethodOption,
-                                styles.paymentMethodOptionSelected,
+                                paymentForm.collectionMethod === method && styles.paymentMethodOptionSelected,
                               ]}>
                               <AppText
                                 variant="label"
-                                color={pmsAdminColors.primary}>
+                                color={paymentForm.collectionMethod === method ? pmsAdminColors.primary : colors.body}>
                                 {method}
                               </AppText>
                             </Pressable>
@@ -13551,26 +13060,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           keyboardType="decimal-pad"
                           required
                         />
-                        <AppText variant="label" style={styles.paymentSectionTitle}>Collection method</AppText>
-                        <View style={styles.paymentMethodOptions}>
-                          {(['CASH'] as const).map(method => (
-                            <Pressable
-                              key={method}
-                              accessibilityRole="radio"
-                              accessibilityState={{ selected: true }}
-                              onPress={() => setPaymentForm(current => ({ ...current, collectionMethod: 'CASH' }))}
-                              style={[
-                                styles.paymentMethodOption,
-                                styles.paymentMethodOptionSelected,
-                              ]}>
-                              <AppText
-                                variant="label"
-                                color={pmsAdminColors.primary}>
-                                {method}
-                              </AppText>
-                            </Pressable>
-                          ))}
-                        </View>
                         <TextField
                           label="Due day (1–28)"
                           value={paymentForm.dueDay}
@@ -13704,7 +13193,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                             No payment entries were automatically found for this onboarding case.
                           </AppText>
                           <AppText variant="caption" color="#B45309" style={{ marginTop: 2, marginBottom: 8 }}>
-                            You can tap "Retry Finding Entries" or manually enter the Payment Entry ID below.
+                            Retry entry lookup. Payment collection is available only for entries returned by the server.
                           </AppText>
                           <Button
                             label="Retry Finding Entries"
@@ -13715,7 +13204,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         </View>
                       ) : null}
                       <TextField
-                        label="Payment entry ID"
+                        label="Selected payment entry ID"
                         value={paymentForm.entryId}
                         onChangeText={value => setPaymentForm(current => ({ ...current, entryId: value }))}
                         keyboardType="number-pad"
@@ -13776,23 +13265,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         required
                       />
                     </>
-                  ) : null}
-                  {paymentDialog === 'rent' && paymentActionError && (paymentActionError.toLowerCase().includes('deposit') || paymentActionError.toLowerCase().includes('instalment') || paymentActionError.toLowerCase().includes('installment')) ? (
-                    <View style={{ backgroundColor: '#FEF3C7', borderColor: '#F59E0B', borderWidth: 1, padding: 12, borderRadius: 8, marginVertical: 12 }}>
-                      <AppText variant="label" color="#92400E" style={{ fontWeight: '700', marginBottom: 4 }}>
-                        Deposit payment required before configuring rent
-                      </AppText>
-                      <AppText variant="caption" color="#B45309" style={{ marginBottom: 10 }}>
-                        All security deposit installments must be recorded as paid before monthly rent can be configured.
-                      </AppText>
-                      <Button
-                        label={paymentSaving ? 'Clearing & Saving…' : 'Mark Deposit Paid (Cash) & Save Rent'}
-                        fullWidth={false}
-                        loading={paymentSaving}
-                        disabled={paymentSaving}
-                        onPress={() => { submitPaymentAction(true); }}
-                      />
-                    </View>
                   ) : null}
                   {paymentActionError ? (
                     <AppText color={colors.error} style={styles.operationError}>{paymentActionError}</AppText>

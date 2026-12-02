@@ -2,8 +2,16 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { Id, RentListingType } from './api';
 
-export type ServiceSlug = 'residential' | 'interior' | 'architects' | 'renovation';
-export type WorkflowStep = 'consultation' | 'planning' | 'execution' | 'delivery';
+export type ServiceSlug =
+  | 'residential'
+  | 'interior'
+  | 'architects'
+  | 'renovation';
+export type WorkflowStep =
+  | 'consultation'
+  | 'planning'
+  | 'execution'
+  | 'delivery';
 export type LegalDoc = 'privacy-policy' | 'terms-and-conditions' | 'refund';
 export type ProjectLocation = 'Bengaluru' | 'Coimbatore';
 
@@ -52,7 +60,9 @@ export type RootStackParamList = {
   Blogs: undefined;
   Notifications: undefined;
   ServiceDetail: { slug: ServiceSlug };
-  ServiceComingSoon: { slug?: 'interiors-and-flippings' | 'property-management' } | undefined;
+  ServiceComingSoon:
+    | { slug?: 'interiors-and-flippings' | 'property-management' }
+    | undefined;
   Workflow: { step: WorkflowStep };
   Legal: { doc: LegalDoc };
 
@@ -64,31 +74,52 @@ export type RootStackParamList = {
   ProjectDetailB: { projectId: Id };
 
   // Forms
-  Enquiry: {
-    propertyId?: Id;
-    projectId?: Id;
-    propertyTitle?: string;
-    listingType?: RentListingType;
-    location?: string;
-    price?: number;
-    propertyType?: string;
-  } | undefined;
-  SiteVisit: {
-    propertyId?: Id;
-    propertyTitle?: string;
-    location?: string;
-    listingType?: RentListingType;
-    price?: number;
-    propertyType?: string;
-  } | undefined;
-  MyVisits: { section?: 'VISITS' | 'FEEDBACK'; bookingId?: number; feedbackToken?: string } | undefined;
-  MyTenancy: {
-    invitationId?: number;
-    invitationToken?: string;
-    applicationId?: string | number;
-    preferLatest?: boolean;
-    section?: 'APPLICATION' | 'KYC' | 'AGREEMENTS' | 'PROGRESS' | 'MAINTENANCE' | 'RENEWAL' | 'VACATE' | 'PAYMENTS' | 'SETTINGS';
-  } | undefined;
+  Enquiry:
+    | {
+        propertyId?: Id;
+        projectId?: Id;
+        propertyTitle?: string;
+        listingType?: RentListingType;
+        location?: string;
+        price?: number;
+        propertyType?: string;
+      }
+    | undefined;
+  SiteVisit:
+    | {
+        propertyId?: Id;
+        propertyTitle?: string;
+        location?: string;
+        listingType?: RentListingType;
+        price?: number;
+        propertyType?: string;
+      }
+    | undefined;
+  MyVisits:
+    | {
+        section?: 'VISITS' | 'FEEDBACK';
+        bookingId?: number;
+        feedbackToken?: string;
+      }
+    | undefined;
+  MyTenancy:
+    | {
+        invitationId?: number;
+        invitationToken?: string;
+        applicationId?: string | number;
+        preferLatest?: boolean;
+        section?:
+          | 'APPLICATION'
+          | 'KYC'
+          | 'AGREEMENTS'
+          | 'PROGRESS'
+          | 'MAINTENANCE'
+          | 'RENEWAL'
+          | 'VACATE'
+          | 'PAYMENTS'
+          | 'SETTINGS';
+      }
+    | undefined;
 
   // Properties
   BuyListings: undefined;
@@ -97,32 +128,42 @@ export type RootStackParamList = {
   SellProperty: undefined;
   RentListings: undefined;
   LeaseListings: undefined;
-  RentDetail: { id: Id; listingType: RentListingType; initialImageUrl?: string };
-  RentalSubmit: { initialLookingFor?: RentListingType; lookingFor?: RentListingType } | undefined;
+  RentDetail: {
+    id: Id;
+    listingType: RentListingType;
+    initialImageUrl?: string;
+  };
+  RentalSubmit:
+    | { initialLookingFor?: RentListingType; lookingFor?: RentListingType }
+    | undefined;
 
   // Authentication & Owner Hub
   Onboarding: undefined;
-  AuthPortal: {
-    returnScreen?: keyof RootStackParamList;
-    role?: 'USER' | 'OWNER' | 'ADMIN' | 'STAFF';
-    initialTab?: 'login' | 'register';
-  } | undefined;
+  AuthPortal:
+    | {
+        returnScreen?: keyof RootStackParamList;
+        role?: 'USER' | 'OWNER' | 'ADMIN' | 'STAFF';
+        initialTab?: 'login' | 'register';
+      }
+    | undefined;
   UserLogin: { returnScreen?: keyof RootStackParamList } | undefined;
   UserRegister: undefined;
   OwnerLogin: { returnScreen?: keyof RootStackParamList } | undefined;
   OwnerRegister: undefined;
-  OwnerVerification: {
-    email?: string;
-    phone?: string;
-    role?: 'CUSTOMER' | 'OWNER';
-    name?: string;
-    password?: string;
-    userId?: number | string;
-    verificationId?: string;
-    isNewlyRegistered?: boolean;
-    registrationSuccessMessage?: string;
-    returnScreen?: keyof RootStackParamList;
-  } | undefined;
+  OwnerVerification:
+    | {
+        email?: string;
+        phone?: string;
+        role?: 'CUSTOMER' | 'OWNER';
+        name?: string;
+        password?: string;
+        userId?: number | string;
+        verificationId?: string;
+        isNewlyRegistered?: boolean;
+        registrationSuccessMessage?: string;
+        returnScreen?: keyof RootStackParamList;
+      }
+    | undefined;
   OwnerDashboard: undefined;
   OwnerListings: undefined;
 
@@ -140,27 +181,32 @@ export type RootStackParamList = {
   AdminInterests: undefined;
   AdminTenants: undefined;
   AdminApplications: undefined;
-  AdminInvitations: {
-    openCreate?: boolean;
-    recipientName?: string;
-    recipientEmail?: string;
-    recipientMobile?: string;
-    propertyId?: Id;
-    propertyType?: 'RENT' | 'LEASE';
-    propertyVisitBookingId?: Id;
-    tenantApplicationId?: Id;
-  } | undefined;
+  AdminInvitations:
+    | {
+        openCreate?: boolean;
+        recipientName?: string;
+        recipientEmail?: string;
+        recipientMobile?: string;
+        propertyId?: Id;
+        propertyType?: 'RENT' | 'LEASE';
+        propertyVisitBookingId?: Id;
+        tenantApplicationId?: Id;
+      }
+    | undefined;
   AdminKyc: { applicationId?: Id } | undefined;
   AdminAgreements: undefined;
   AdminPayments: undefined;
   AdminMoveIn: undefined;
   AdminUsers: undefined;
+  AdminCustomerViewingTracker: undefined;
   AdminStaff: undefined;
   AdminBlogs: undefined;
   AdminTestimonials: undefined;
 };
 
-
-
-export type RootScreenName = Exclude<keyof RootStackParamList, 'Tabs' | 'PmsAdminTabs' | 'PmsStaffTabs'>;
-export type RootScreenProps<T extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, T>;
+export type RootScreenName = Exclude<
+  keyof RootStackParamList,
+  'Tabs' | 'PmsAdminTabs' | 'PmsStaffTabs'
+>;
+export type RootScreenProps<T extends keyof RootStackParamList> =
+  NativeStackScreenProps<RootStackParamList, T>;
