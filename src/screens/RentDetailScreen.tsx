@@ -1251,116 +1251,116 @@ export function RentDetailScreen() {
                     contentContainerStyle={styles.bookingFormContent}
                     keyboardShouldPersistTaps="handled"
                     keyboardDismissMode="on-drag">
-                  {/* Property Info Header */}
-                  <View style={styles.bookingPropSummary}>
-                    <AppText variant="label" color={colors.ink}>
-                      {titleStr}
-                    </AppText>
-                    <AppText variant="caption" color={colors.muted}>
-                      ID: {property.id} • {isLease ? 'Residential Lease' : 'Rental Unit'} • {priceStr}
-                    </AppText>
-                  </View>
-
-                  {bookingError ? (
-                    <View style={styles.bookingErrorBox}>
-                      <Icon name="alert" size={18} color={colors.error} />
-                      <AppText variant="caption" color={colors.error} style={styles.bookingErrorText}>
-                        {bookingError}
+                    {/* Property Info Header */}
+                    <View style={styles.bookingPropSummary}>
+                      <AppText variant="label" color={colors.ink}>
+                        {titleStr}
+                      </AppText>
+                      <AppText variant="caption" color={colors.muted}>
+                        ID: {property.id} • {isLease ? 'Residential Lease' : 'Rental Unit'} • {priceStr}
                       </AppText>
                     </View>
-                  ) : null}
 
-                  <TextField
-                    label="Your Full Name"
-                    required
-                    placeholder="e.g. Anand Sharma"
-                    value={bookingForm.name}
-                    onChangeText={t => {
-                      setBookingForm(f => ({ ...f, name: t }));
-                      if (bookingErrors.name) setBookingErrors(e => ({ ...e, name: undefined }));
-                    }}
-                    error={bookingErrors.name}
-                  />
+                    {bookingError ? (
+                      <View style={styles.bookingErrorBox}>
+                        <Icon name="alert" size={18} color={colors.error} />
+                        <AppText variant="caption" color={colors.error} style={styles.bookingErrorText}>
+                          {bookingError}
+                        </AppText>
+                      </View>
+                    ) : null}
 
-                  <TextField
-                    label="Phone Number"
-                    required
-                    keyboardType="phone-pad"
-                    maxLength={10}
-                    placeholder="10-digit mobile number"
-                    value={bookingForm.phone}
-                    onChangeText={t => {
-                      const cleanDigits = t.replace(/\D/g, '').slice(0, 10);
-                      setBookingForm(f => ({ ...f, phone: cleanDigits }));
-                      if (bookingErrors.phone) setBookingErrors(e => ({ ...e, phone: undefined }));
-                    }}
-                    error={bookingErrors.phone}
-                  />
+                    <TextField
+                      label="Your Full Name"
+                      required
+                      placeholder="e.g. Anand Sharma"
+                      value={bookingForm.name}
+                      onChangeText={t => {
+                        setBookingForm(f => ({ ...f, name: t }));
+                        if (bookingErrors.name) setBookingErrors(e => ({ ...e, name: undefined }));
+                      }}
+                      error={bookingErrors.name}
+                    />
 
-                  <TextField
-                    label="Email Address"
-                    required
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    placeholder="e.g. anand@gmail.com"
-                    value={bookingForm.email}
-                    onChangeText={t => {
-                      setBookingForm(f => ({ ...f, email: t }));
-                      if (bookingErrors.email) setBookingErrors(e => ({ ...e, email: undefined }));
-                    }}
-                    error={bookingErrors.email}
-                  />
+                    <TextField
+                      label="Phone Number"
+                      required
+                      keyboardType="phone-pad"
+                      maxLength={10}
+                      placeholder="10-digit mobile number"
+                      value={bookingForm.phone}
+                      onChangeText={t => {
+                        const cleanDigits = t.replace(/\D/g, '').slice(0, 10);
+                        setBookingForm(f => ({ ...f, phone: cleanDigits }));
+                        if (bookingErrors.phone) setBookingErrors(e => ({ ...e, phone: undefined }));
+                      }}
+                      error={bookingErrors.phone}
+                    />
 
-                  <TextField
-                    label="Preferred Move-in Date"
-                    required
-                    placeholder="YYYY-MM-DD"
-                    pickerMode="date"
-                    value={bookingForm.moveInDate}
-                    onChangeText={t => {
-                      setBookingForm(f => ({ ...f, moveInDate: t }));
-                      if (bookingErrors.moveInDate) setBookingErrors(e => ({ ...e, moveInDate: undefined }));
-                    }}
-                    error={bookingErrors.moveInDate}
-                  />
+                    <TextField
+                      label="Email Address"
+                      required
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      placeholder="e.g. anand@gmail.com"
+                      value={bookingForm.email}
+                      onChangeText={t => {
+                        setBookingForm(f => ({ ...f, email: t }));
+                        if (bookingErrors.email) setBookingErrors(e => ({ ...e, email: undefined }));
+                      }}
+                      error={bookingErrors.email}
+                    />
 
-                  <TextField
-                    label="Tenant Count / Occupancy"
-                    placeholder="e.g. Family of 3 or 2 Working Professionals"
-                    value={bookingForm.tenantCount}
-                    onFocus={() => {
-                      setTimeout(() => bookingScrollRef.current?.scrollToEnd({ animated: true }), 150);
-                    }}
-                    onChangeText={t => setBookingForm(f => ({ ...f, tenantCount: t }))}
-                  />
+                    <TextField
+                      label="Preferred Move-in Date"
+                      required
+                      placeholder="YYYY-MM-DD"
+                      pickerMode="date"
+                      value={bookingForm.moveInDate}
+                      onChangeText={t => {
+                        setBookingForm(f => ({ ...f, moveInDate: t }));
+                        if (bookingErrors.moveInDate) setBookingErrors(e => ({ ...e, moveInDate: undefined }));
+                      }}
+                      error={bookingErrors.moveInDate}
+                    />
 
-                  <TextField
-                    label="Specific Requirements / Notes"
-                    multiline
-                    placeholder="Any specific questions about lease tenure, parking, or furnishings..."
-                    value={bookingForm.notes}
-                    onFocus={() => {
-                      setTimeout(() => bookingScrollRef.current?.scrollToEnd({ animated: true }), 150);
-                    }}
-                    onChangeText={t => setBookingForm(f => ({ ...f, notes: t }))}
-                  />
+                    <TextField
+                      label="Tenant Count / Occupancy"
+                      placeholder="e.g. Family of 3 or 2 Working Professionals"
+                      value={bookingForm.tenantCount}
+                      onFocus={() => {
+                        setTimeout(() => bookingScrollRef.current?.scrollToEnd({ animated: true }), 150);
+                      }}
+                      onChangeText={t => setBookingForm(f => ({ ...f, tenantCount: t }))}
+                    />
 
-                  <View style={styles.disclaimerBox}>
-                    <Icon name="alert" size={16} color={colors.primary} />
-                    <AppText variant="caption" color={colors.body} style={styles.disclaimerText}>
-                      Submission notifies our leasing desk to verify unit availability and schedule verification. No advance payment is charged at this step.
-                    </AppText>
+                    <TextField
+                      label="Specific Requirements / Notes"
+                      multiline
+                      placeholder="Any specific questions about lease tenure, parking, or furnishings..."
+                      value={bookingForm.notes}
+                      onFocus={() => {
+                        setTimeout(() => bookingScrollRef.current?.scrollToEnd({ animated: true }), 150);
+                      }}
+                      onChangeText={t => setBookingForm(f => ({ ...f, notes: t }))}
+                    />
+
+                    <View style={styles.disclaimerBox}>
+                      <Icon name="alert" size={16} color={colors.primary} />
+                      <AppText variant="caption" color={colors.body} style={styles.disclaimerText}>
+                        Submission notifies our leasing desk to verify unit availability and schedule verification. No advance payment is charged at this step.
+                      </AppText>
+                    </View>
+                  </ScrollView>
+                  <View style={styles.bookingModalFooter}>
+                    <Button
+                      label={bookingSubmitting ? 'Submitting Request...' : 'Submit Reservation Request'}
+                      loading={bookingSubmitting}
+                      disabled={bookingSubmitting}
+                      style={styles.submitBookingBtn}
+                      onPress={handleBookingSubmit}
+                    />
                   </View>
-                </ScrollView>
-                <View style={styles.bookingModalFooter}>
-                  <Button
-                    label={bookingSubmitting ? 'Submitting Request...' : 'Submit Reservation Request'}
-                    loading={bookingSubmitting}
-                    disabled={bookingSubmitting}
-                    style={styles.submitBookingBtn}
-                    onPress={handleBookingSubmit}
-                  />
-                </View>
                 </>
               )}
             </View>
