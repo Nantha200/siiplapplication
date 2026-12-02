@@ -58,8 +58,8 @@ export function RemoteImage({
     aspectRatio !== undefined
       ? aspectRatio
       : flattenedStyle?.height !== undefined || flattenedStyle?.flex !== undefined
-      ? undefined
-      : 16 / 9;
+        ? undefined
+        : 16 / 9;
 
   const cleanUri = typeof uri === 'string' ? uri.trim() : '';
   const cleanFallback = typeof fallbackUri === 'string' ? fallbackUri.trim() : '';
@@ -186,7 +186,7 @@ export function RemoteImage({
           pointerEvents="none">
           {/* Subtle architectural background pattern */}
           <View style={styles.skeletonShimmer} />
-          
+
           <View style={styles.skeletonContent}>
             <View style={styles.skeletonIconBadge}>
               <Icon name="home" size={24} color="#C4A8A8" strokeWidth={1.8} />

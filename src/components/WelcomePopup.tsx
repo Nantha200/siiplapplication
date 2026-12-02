@@ -224,6 +224,8 @@ export function WelcomePopup({
   };
 
   const formattedName = userName?.trim();
+  const nameFontSize = Math.max(12, Math.min(16, Math.round(popupHeight * 0.038)));
+  const nameLineHeight = Math.round(nameFontSize * 1.2);
 
   // Rotation interpolation for golden orbit light rings
   const ringRotation = goldenOrbitRotateAnim.interpolate({
@@ -405,9 +407,18 @@ export function WelcomePopup({
                 adjustsFontSizeToFit
                 minimumFontScale={0.75}
                 maxFontSizeMultiplier={1.1}
-                style={styles.dynamicNameText}>
+                style={[
+                  styles.dynamicNameText,
+                  { fontSize: nameFontSize, lineHeight: nameLineHeight },
+                ]}>
                 Hi,{' '}
-                <AppText variant="h3" maxFontSizeMultiplier={1.1} style={styles.dynamicNameHighlight}>
+                <AppText
+                  variant="h3"
+                  maxFontSizeMultiplier={1.1}
+                  style={[
+                    styles.dynamicNameHighlight,
+                    { fontSize: nameFontSize, lineHeight: nameLineHeight },
+                  ]}>
                   {formattedName}!
                 </AppText>
               </AppText>
@@ -697,31 +708,28 @@ const styles = StyleSheet.create({
   // Dynamic Name Placement
   dynamicNamePill: {
     position: 'absolute',
-    top: '49.8%',
+    top: '50.3%',
+    height: '5.0%',
     alignSelf: 'center',
-    minWidth: '54%',
-    maxWidth: '68%',
-    minHeight: 26,
-    backgroundColor: '#F8FAFF',
+    minWidth: '46%',
+    maxWidth: '70%',
+    backgroundColor: '#FBFBFB',
     paddingHorizontal: 14,
-    paddingVertical: 3,
-    borderRadius: 10,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 12,
   },
   dynamicNameText: {
-    fontSize: 15,
-    lineHeight: 20,
     fontWeight: '800',
     color: '#0F172A',
     textAlign: 'center',
+    includeFontPadding: false,
   },
   dynamicNameHighlight: {
-    fontSize: 15,
-    lineHeight: 20,
     fontWeight: '900',
     color: '#2563EB',
+    includeFontPadding: false,
   },
   // Close Button Interactive Zone
   closeBtnOverlayWrap: {

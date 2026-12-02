@@ -55,7 +55,7 @@ const QUICK_ACTIONS = [
   },
   {
     id: 'rent-listings',
-    title: 'Browse Rental Properties',
+    title: 'Rental Properties',
     desc: 'Find verified apartments, villas, and residential homes.',
     route: 'RentListings' as const,
     icon: 'key' as const,
@@ -63,7 +63,7 @@ const QUICK_ACTIONS = [
   },
   {
     id: 'lease-listings',
-    title: 'Residential Lease',
+    title: 'Lease Properties',
     desc: 'Explore residential apartments, villas, and long-term leases.',
     route: 'LeaseListings' as const,
     icon: 'building' as const,
@@ -110,7 +110,7 @@ export function PropertySupportScreen() {
   };
 
   const handleEmail = () => {
-    Linking.openURL(`mailto:${VERIFIED_EMAIL}?subject=${encodeURIComponent('SIIPL Property & Support Enquiry')}`).catch(() => {});
+    Linking.openURL(`mailto:${VERIFIED_EMAIL}?subject=${encodeURIComponent('SIIPL Property & Support Enquiry')}`).catch(() => { });
   };
 
   return (
@@ -123,7 +123,7 @@ export function PropertySupportScreen() {
             CUSTOMER CONCIERGE & SUPPORT
           </AppText>
         </View>
-        <AppText variant="h1" color={colors.ink} style={styles.headerTitle}>
+        <AppText variant="h2" color={colors.ink} style={styles.headerTitle}>
           Support & Assistance
         </AppText>
         <AppText variant="body" color={colors.muted} style={styles.headerSubtitle}>
@@ -138,7 +138,7 @@ export function PropertySupportScreen() {
             <Icon name="phone" size={18} color={colors.primary} />
           </View>
           <View style={styles.headerTitleWrap}>
-            <AppText variant="h2" color={colors.ink}>
+            <AppText variant="subheading" color={colors.ink} style={styles.cardTitle}>
               Direct Assistance Channels
             </AppText>
             <AppText variant="caption" color={colors.muted}>
@@ -226,7 +226,7 @@ export function PropertySupportScreen() {
                 </AppText>
               </View>
             </View>
-            <AppText variant="h3" color={colors.ink} style={styles.actionTitle}>
+            <AppText variant="subheading" color={colors.ink} style={styles.actionTitle}>
               {action.title}
             </AppText>
             <AppText variant="caption" color={colors.body} style={styles.actionDesc}>
@@ -312,7 +312,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 4,
+    marginBottom: 2,
   },
   brandDot: {
     width: 6,
@@ -326,12 +326,14 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   headerTitle: {
-    fontWeight: '800',
     marginBottom: 4,
   },
   headerSubtitle: {
-    lineHeight: 20,
-    fontSize: 13,
+    lineHeight: 18,
+    fontSize: 12.5,
+  },
+  cardTitle: {
+    fontWeight: '700',
   },
   contactCard: {
     marginBottom: spacing.xl,
@@ -439,6 +441,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   actionTitle: {
+    fontWeight: '700',
     marginTop: spacing.xs,
     marginBottom: 4,
   },

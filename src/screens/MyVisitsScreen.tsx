@@ -299,10 +299,13 @@ export function MyVisitsScreen() {
     <Screen keyboardAware>
       {/* Header */}
       <View style={styles.header}>
-        <AppText variant="caption" color={colors.primary} style={styles.eyebrow}>
-          CUSTOMER PORTAL
-        </AppText>
-        <AppText variant="h1" color={colors.ink} style={styles.headerTitle}>
+        <View style={styles.brandRow}>
+          <View style={styles.brandDot} />
+          <AppText variant="caption" color={colors.primary} style={styles.eyebrow}>
+            CUSTOMER PORTAL
+          </AppText>
+        </View>
+        <AppText variant="h2" color={colors.ink} style={styles.headerTitle}>
           My Site Visits & Feedback
         </AppText>
         <AppText variant="body" color={colors.muted} style={styles.headerSubtitle}>
@@ -787,16 +790,28 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: spacing.md,
   },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
+  brandDot: {
+    width: 6,
+    height: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+  },
   eyebrow: {
     fontWeight: '800',
     letterSpacing: 0.8,
     fontSize: 10,
-    marginBottom: 4,
   },
   headerTitle: {
     marginBottom: 4,
   },
   headerSubtitle: {
+    fontSize: 12.5,
     lineHeight: 18,
   },
   tabBar: {

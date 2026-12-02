@@ -235,7 +235,7 @@ export function EnquiryScreen() {
             CUSTOMER CONCIERGE DESK
           </AppText>
         </View>
-        <AppText variant="h1" color={colors.ink} style={styles.headerTitle}>
+        <AppText variant="h2" color={colors.ink} style={styles.headerTitle}>
           Get in Touch
         </AppText>
         <AppText variant="body" color={colors.muted} style={styles.headerSubtitle}>
@@ -285,7 +285,7 @@ export function EnquiryScreen() {
           <View style={styles.sectionIconWrap}>
             <Icon name="mail" size={16} color={colors.primary} />
           </View>
-          <AppText variant="h3" color={colors.ink} style={styles.sectionTitle}>
+          <AppText variant="subheading" color={colors.ink} style={styles.sectionTitle}>
             Your Contact Information
           </AppText>
         </View>
@@ -478,7 +478,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 4,
+    marginBottom: 2,
   },
   brandDot: {
     width: 6,
@@ -492,12 +492,11 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   headerTitle: {
-    fontWeight: '800',
     marginBottom: 4,
   },
   headerSubtitle: {
-    lineHeight: 20,
-    fontSize: 13,
+    lineHeight: 18,
+    fontSize: 12.5,
   },
   contextCard: {
     flexDirection: 'row',

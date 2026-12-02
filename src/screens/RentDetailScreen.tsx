@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Keyboard,
+  KeyboardAvoidingView,
   Linking,
   Modal,
   Platform,
@@ -105,12 +107,12 @@ function getRentMediaUri(media?: RentMediaItem | string): string {
   const record = media as Record<string, unknown>;
   return rentMediaUrl(
     media.fileUrl ||
-      media.mediaUrl ||
-      media.url ||
-      media.path ||
-      media.filePath ||
-      record.imageUrl ||
-      record.src,
+    media.mediaUrl ||
+    media.url ||
+    media.path ||
+    media.filePath ||
+    record.imageUrl ||
+    record.src,
   );
 }
 
@@ -120,7 +122,23 @@ export function RentDetailScreen() {
   const route = useRoute<Route>();
   const { id, listingType, initialImageUrl } = route.params || { id: '', listingType: 'RENT' };
   const { activeTheme } = useThemeContext();
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, e => {
+      setKeyboardHeight(e.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const heroCarouselRef = useRef<ScrollViewInstance>(null);
@@ -146,6 +164,7 @@ export function RentDetailScreen() {
   }, [property?.media, screenWidth, selectedGalleryIdx]);
 
   // Booking Intake State
+  const bookingScrollRef = useRef<ScrollViewInstance>(null);
   const currentUser = sessionStore.getUser();
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [bookingForm, setBookingForm] = useState({
@@ -175,7 +194,7 @@ export function RentDetailScreen() {
   };
 
   const handleCall = () => {
-    Linking.openURL(telUrl(SIIPL_PHONE)).catch(() => {});
+    Linking.openURL(telUrl(SIIPL_PHONE)).catch(() => { });
   };
 
   const handleShare = async () => {
@@ -226,7 +245,7 @@ export function RentDetailScreen() {
         property?.propertyType && property.propertyType !== 'RENT' && property.propertyType !== 'LEASE'
           ? property.propertyType
           : (title.toLowerCase().includes('villa') ? 'Villa' :
-             title.toLowerCase().includes('house') ? 'Independent House' : 'Apartment');
+            title.toLowerCase().includes('house') ? 'Independent House' : 'Apartment');
 
       const cleanPhone = bookingForm.phone.trim().replace(/\D/g, '').slice(-10);
       const targetPhone = cleanPhone.length === 10 ? `+91${cleanPhone}` : cleanPhone;
@@ -315,8 +334,8 @@ export function RentDetailScreen() {
 
   const mediaList: any[] = firstArrayMedia
     ? firstArrayMedia.map((item, i) =>
-        typeof item === 'string' ? { id: `img-${i}`, fileUrl: item } : item,
-      )
+      typeof item === 'string' ? { id: `img-${i}`, fileUrl: item } : item,
+    )
     : directCoverImage
       ? [{ id: 'cover-img', fileUrl: directCoverImage }]
       : [];
@@ -1163,11 +1182,22 @@ export function RentDetailScreen() {
           onRequestClose={() => {
             if (!bookingSubmitting) setShowBookingModal(false);
           }}>
-          <View style={styles.bookingModalBg}>
+          <KeyboardAvoidingView
+            style={styles.bookingModalBg}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
             <View
               style={[
                 styles.bookingModalCard,
-                { paddingBottom: Math.max(insets.bottom + 20, Platform.OS === 'ios' ? 44 : 28) },
+                {
+                  maxHeight:
+                    keyboardHeight > 0
+                      ? Math.max(260, screenHeight - keyboardHeight - Math.max(insets.top, 24) - 12)
+                      : Math.round(screenHeight * 0.88),
+                  paddingBottom:
+                    keyboardHeight > 0
+                      ? 10
+                      : Math.max(insets.bottom + 20, Platform.OS === 'ios' ? 32 : 24),
+                },
               ]}>
               <View style={styles.bookingModalHeader}>
                 <View style={styles.bookingTitleRow}>
@@ -1213,7 +1243,14 @@ export function RentDetailScreen() {
                   />
                 </View>
               ) : (
-                <ScrollView showsVerticalScrollIndicator={false} style={styles.bookingFormScroll}>
+                <>
+                  <ScrollView
+                    ref={bookingScrollRef}
+                    showsVerticalScrollIndicator={false}
+                    style={styles.bookingFormScroll}
+                    contentContainerStyle={styles.bookingFormContent}
+                    keyboardShouldPersistTaps="handled"
+                    keyboardDismissMode="on-drag">
                   {/* Property Info Header */}
                   <View style={styles.bookingPropSummary}>
                     <AppText variant="label" color={colors.ink}>
@@ -1291,6 +1328,9 @@ export function RentDetailScreen() {
                     label="Tenant Count / Occupancy"
                     placeholder="e.g. Family of 3 or 2 Working Professionals"
                     value={bookingForm.tenantCount}
+                    onFocus={() => {
+                      setTimeout(() => bookingScrollRef.current?.scrollToEnd({ animated: true }), 150);
+                    }}
                     onChangeText={t => setBookingForm(f => ({ ...f, tenantCount: t }))}
                   />
 
@@ -1299,6 +1339,9 @@ export function RentDetailScreen() {
                     multiline
                     placeholder="Any specific questions about lease tenure, parking, or furnishings..."
                     value={bookingForm.notes}
+                    onFocus={() => {
+                      setTimeout(() => bookingScrollRef.current?.scrollToEnd({ animated: true }), 150);
+                    }}
                     onChangeText={t => setBookingForm(f => ({ ...f, notes: t }))}
                   />
 
@@ -1308,7 +1351,8 @@ export function RentDetailScreen() {
                       Submission notifies our leasing desk to verify unit availability and schedule verification. No advance payment is charged at this step.
                     </AppText>
                   </View>
-
+                </ScrollView>
+                <View style={styles.bookingModalFooter}>
                   <Button
                     label={bookingSubmitting ? 'Submitting Request...' : 'Submit Reservation Request'}
                     loading={bookingSubmitting}
@@ -1316,10 +1360,11 @@ export function RentDetailScreen() {
                     style={styles.submitBookingBtn}
                     onPress={handleBookingSubmit}
                   />
-                </ScrollView>
+                </View>
+                </>
               )}
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
       </View>
     </Screen>
@@ -1905,7 +1950,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
     paddingBottom: spacing.xxl,
-    maxHeight: '88%',
+    overflow: 'hidden',
   },
   bookingModalHeader: {
     flexDirection: 'row',
@@ -1922,6 +1967,17 @@ const styles = StyleSheet.create({
   },
   bookingFormScroll: {
     marginTop: spacing.md,
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  bookingFormContent: {
+    paddingBottom: spacing.md,
+  },
+  bookingModalFooter: {
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.white,
   },
   bookingPropSummary: {
     backgroundColor: colors.softBg,
@@ -1958,7 +2014,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   submitBookingBtn: {
-    marginBottom: spacing.xl,
+    marginBottom: 0,
   },
   bookingSuccessBox: {
     alignItems: 'center',

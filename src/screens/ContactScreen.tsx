@@ -72,7 +72,7 @@ export function ContactScreen() {
             </View>
 
             <View style={styles.heroContent}>
-              <AppText variant="h1" color={colors.white} style={styles.heroTitle}>
+              <AppText variant="h2" color={colors.white} style={styles.heroTitle}>
                 Get in Touch with Us
               </AppText>
               <AppText variant="body" color="rgba(255, 255, 255, 0.88)" style={styles.heroSub}>
@@ -88,7 +88,7 @@ export function ContactScreen() {
             <View style={styles.channelsHeader}>
               <Icon name="phone" size={18} color={colors.primary} />
               <View style={styles.channelsHeaderTextWrap}>
-                <AppText variant="h3" color={colors.ink}>
+                <AppText variant="subheading" color={colors.ink} style={styles.cardHeading}>
                   Direct Assistance Desk
                 </AppText>
                 <AppText variant="caption" color={colors.muted}>
@@ -163,7 +163,7 @@ export function ContactScreen() {
               <View style={styles.actionIconCircle}>
                 <Icon name="mapPin" size={20} color={colors.primary} />
               </View>
-              <AppText variant="h3" color={colors.ink} style={styles.actionTitle}>
+              <AppText variant="subheading" color={colors.ink} style={styles.actionTitle}>
                 Book a Site Visit
               </AppText>
               <AppText variant="caption" color={colors.body} style={styles.actionDesc}>
@@ -180,7 +180,7 @@ export function ContactScreen() {
               <View style={styles.actionIconCircle}>
                 <Icon name="fileText" size={20} color={colors.primary} />
               </View>
-              <AppText variant="h3" color={colors.ink} style={styles.actionTitle}>
+              <AppText variant="subheading" color={colors.ink} style={styles.actionTitle}>
                 Send an Enquiry
               </AppText>
               <AppText variant="caption" color={colors.body} style={styles.actionDesc}>
@@ -216,7 +216,7 @@ export function ContactScreen() {
               </AppText>
             </View>
 
-            <AppText variant="h2" color={colors.ink} style={styles.officeTitle}>
+            <AppText variant="subheading" color={colors.ink} style={styles.officeTitle}>
               Bengaluru Office
             </AppText>
 
@@ -264,7 +264,7 @@ export function ContactScreen() {
               </AppText>
             </View>
 
-            <AppText variant="h2" color={colors.ink} style={styles.officeTitle}>
+            <AppText variant="subheading" color={colors.ink} style={styles.officeTitle}>
               Coimbatore Office
             </AppText>
 
@@ -423,13 +423,14 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   heroTitle: {
-    fontSize: 26,
-    lineHeight: 32,
-    fontWeight: '800',
+    marginBottom: 2,
   },
   heroSub: {
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 18,
+  },
+  cardHeading: {
+    fontWeight: '700',
   },
   body: {
     paddingHorizontal: spacing.md,
@@ -561,8 +562,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   officeTitle: {
-    fontSize: 18,
-    fontWeight: '800',
+    fontWeight: '700',
     marginBottom: spacing.sm,
   },
   officeAddressRow: {
@@ -573,8 +573,8 @@ const styles = StyleSheet.create({
   },
   officeAddressText: {
     flex: 1,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12.5,
+    lineHeight: 18,
   },
   officeActionsRow: {
     flexDirection: 'row',

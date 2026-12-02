@@ -1720,9 +1720,14 @@ export function MyTenancyScreen() {
           },
         ]}>
         <View style={styles.header}>
-          <AppText variant="caption" color={colors.primary} style={styles.eyebrow}>CUSTOMER PORTAL</AppText>
-          <AppText variant="h1" color={colors.ink} style={styles.title}>Tenant Portal</AppText>
-          <AppText variant="body" color={colors.muted}>
+          <View style={styles.brandRow}>
+            <View style={styles.brandDot} />
+            <AppText variant="caption" color={colors.primary} style={styles.eyebrow}>
+              CUSTOMER PORTAL
+            </AppText>
+          </View>
+          <AppText variant="h2" color={colors.ink} style={styles.title}>Tenant Portal</AppText>
+          <AppText variant="body" color={colors.muted} style={styles.headerSubtitle}>
             View your application, documents and tenancy progress.
           </AppText>
         </View>
@@ -1740,7 +1745,7 @@ export function MyTenancyScreen() {
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
                 accessibilityLabel={section.title}>
-                <Icon name={section.icon} size={16} color={selected ? colors.primary : colors.muted} />
+                <Icon name={section.icon} size={14} color={selected ? colors.primary : colors.muted} />
                 <AppText
                   variant="caption"
                   color={selected ? colors.primary : colors.body}
@@ -2178,8 +2183,8 @@ export function MyTenancyScreen() {
                             {location ? <AppText variant="caption" color={colors.muted}>{location}</AppText> : null}
                             {matchingVisits.length > 0 ? (
                               <View style={styles.visitInfo}>
-                                <Icon name="calendar" size={15} color={colors.primary} />
-                                <AppText variant="caption" color={colors.primary} style={styles.visitInfoText}>
+                                <Icon name="calendar" size={15} color={colors.ink} />
+                                <AppText variant="caption" color={colors.ink} style={styles.visitInfoText}>
                                   {matchingVisits.map(visit =>
                                     `Visit ${visit.status || 'booked'}${visit.preferredVisitDate ? ` · ${visit.preferredVisitDate}` : ''}`,
                                   ).join(' / ')}
@@ -2375,6 +2380,7 @@ export function MyTenancyScreen() {
               />
             </Card>
           ) : null}
+
         </>
       ) : null}
 
@@ -3929,8 +3935,21 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   header: { marginBottom: spacing.md },
-  eyebrow: { fontWeight: '800', letterSpacing: 0.8, marginBottom: 2 },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
+  brandDot: {
+    width: 6,
+    height: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+  },
+  eyebrow: { fontWeight: '800', letterSpacing: 0.8, fontSize: 10 },
   title: { marginBottom: spacing.xs },
+  headerSubtitle: { fontSize: 12.5, lineHeight: 18 },
   portalTabs: {
     gap: 8,
     paddingHorizontal: 2,
@@ -3938,12 +3957,12 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   portalTab: {
-    minHeight: 38,
+    minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
     borderRadius: radius.pill,
     backgroundColor: colors.white,
     borderWidth: 1,
@@ -3953,8 +3972,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryLight,
     borderColor: colors.primary,
   },
-  portalTabText: { fontSize: 13, fontWeight: '600' },
-  portalTabTextSelected: { fontWeight: '800' },
+  portalTabText: { fontSize: 11.5, fontWeight: '600' },
+  portalTabTextSelected: { fontWeight: '700' },
   mainCard: {
     padding: spacing.md,
     marginBottom: spacing.md,

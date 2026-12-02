@@ -41,7 +41,7 @@ export function PropertyPostHubScreen() {
             PROPERTY MANAGEMENT DESK
           </AppText>
         </View>
-        <AppText variant="h1" color={colors.ink} style={styles.headerTitle}>
+        <AppText variant="h2" color={colors.ink} style={styles.headerTitle}>
           List Your Property
         </AppText>
         <AppText variant="body" color={colors.muted} style={styles.headerSubtitle}>
@@ -140,7 +140,7 @@ export function PropertyPostHubScreen() {
         </View>
 
         <View style={styles.titleArea}>
-          <AppText variant="h2" color={colors.ink}>
+          <AppText variant="subheading" color={colors.ink} style={styles.cardTitle}>
             Rent or Lease Out
           </AppText>
           <AppText variant="caption" color={colors.primary} style={styles.categorySub}>
@@ -191,7 +191,7 @@ export function PropertyPostHubScreen() {
         </View>
 
         <View style={styles.titleArea}>
-          <AppText variant="h2" color={colors.ink}>
+          <AppText variant="subheading" color={colors.ink} style={styles.cardTitle}>
             Sell Your Property
           </AppText>
           <AppText variant="caption" color={colors.muted} style={styles.categorySub}>
@@ -256,7 +256,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 4,
+    marginBottom: 2,
   },
   brandDot: {
     width: 6,
@@ -270,12 +270,14 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   headerTitle: {
-    fontWeight: '800',
     marginBottom: 4,
   },
   headerSubtitle: {
-    lineHeight: 20,
-    fontSize: 13,
+    lineHeight: 18,
+    fontSize: 12.5,
+  },
+  cardTitle: {
+    fontWeight: '700',
   },
   card: {
     marginBottom: spacing.lg,
@@ -338,8 +340,8 @@ const styles = StyleSheet.create({
   desc: {
     marginTop: spacing.xs,
     marginBottom: spacing.md,
-    lineHeight: 20,
-    fontSize: 13,
+    lineHeight: 18,
+    fontSize: 12.5,
   },
   benefitList: {
     gap: 6,

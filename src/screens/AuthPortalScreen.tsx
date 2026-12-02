@@ -10,6 +10,7 @@ import {
   ScrollViewInstance,
   StyleSheet,
   TextInput,
+  TextInputInstance,
   View,
 } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -35,7 +36,18 @@ export function AuthPortalScreen() {
   const route = useRoute<Route>();
   const returnScreen = route.params?.returnScreen;
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const passwordInputRef = useRef<TextInputInstance>(null);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusedScrollYRef = useRef<number | null>(null);
   const [keyboardSpace, setKeyboardSpace] = useState(0);
+
+  const scrollToForm = (y: number) => {
+    focusedScrollYRef.current = y;
+    if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    scrollTimerRef.current = setTimeout(() => {
+      scrollRef.current?.scrollTo({ y, animated: true });
+    }, 120);
+  };
 
   useEffect(() => {
     const showSub = Keyboard.addListener(
@@ -44,14 +56,25 @@ export function AuthPortalScreen() {
         setKeyboardSpace(e.endCoordinates.height);
       },
     );
+    const didShowSub = Keyboard.addListener('keyboardDidShow', () => {
+      if (focusedScrollYRef.current !== null) {
+        const y = focusedScrollYRef.current;
+        setTimeout(() => {
+          scrollRef.current?.scrollTo({ y, animated: true });
+        }, 50);
+      }
+    });
     const hideSub = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
       () => {
         setKeyboardSpace(0);
+        focusedScrollYRef.current = null;
       },
     );
     return () => {
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
       showSub.remove();
+      didShowSub.remove();
       hideSub.remove();
     };
   }, []);
@@ -433,664 +456,678 @@ export function AuthPortalScreen() {
         style={styles.screen}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: keyboardSpace > 0 ? spacing.lg : spacing.xxl },
+          {
+            paddingBottom:
+              keyboardSpace > 0
+                ? Platform.OS === 'ios'
+                  ? spacing.xl
+                  : keyboardSpace + spacing.lg
+                : spacing.xxl,
+          },
         ]}
-        keyboardShouldPersistTaps="always"
-        keyboardDismissMode="none"
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         nestedScrollEnabled={true}
         bounces={true}
         overScrollMode="always"
         showsVerticalScrollIndicator={true}>
         {/* Top Architectural Header Area */}
         <View style={styles.headerArea}>
-        {/* Architectural Skyline & Curved Canopy on Right */}
-        <Image
-          source={require('../assets/auth_header_canopy.jpg')}
-          style={styles.headerCanopyImage}
-          resizeMode="cover"
-        />
-
-        {/* Brand Logo on Top Left without tagline */}
-        <View style={styles.topBrandBlock}>
+          {/* Architectural Skyline & Curved Canopy on Right */}
           <Image
-            source={require('../assets/logo.png')}
-            style={styles.logoImage}
-            resizeMode="contain"
+            source={require('../assets/auth_header_canopy.jpg')}
+            style={styles.headerCanopyImage}
+            resizeMode="cover"
           />
-        </View>
 
-        {/* Welcome Text on Left over clean white background */}
-        <View style={styles.welcomeBlock}>
-          <AppText variant="h1" color="#0F172A" style={styles.welcomeHeading}>
-            Welcome to
-          </AppText>
-          <AppText variant="h1" color="#0F172A" style={styles.brandNameHeading}>
-            SIIPL
-          </AppText>
-          <AppText variant="body" color="#64748B" style={styles.welcomeSubtitle}>
-            Your complete solution for Property & Construction Management
-          </AppText>
-        </View>
-      </View>
-
-      {/* Main Curved Card with Form */}
-      <View style={styles.cardContainer}>
-
-        {/* Login / Register Segmented Pill Switcher */}
-        <View style={styles.pillContainer}>
-          <Pressable
-            style={[styles.pillBtn, activeTab === 'login' && styles.pillBtnActive]}
-            onPress={() => {
-              setActiveTab('login');
-              setErrorMessage(null);
-            }}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === 'login' }}>
-            <AppText
-              variant="label"
-              color={activeTab === 'login' ? colors.white : colors.muted}
-              style={styles.pillText}>
-              Login
-            </AppText>
-          </Pressable>
-
-          <Pressable
-            style={[styles.pillBtn, activeTab === 'register' && styles.pillBtnActive]}
-            onPress={() => {
-              if (role === 'ADMIN' || role === 'STAFF') setRole('USER');
-              setActiveTab('register');
-              setErrorMessage(null);
-            }}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === 'register' }}>
-            <AppText
-              variant="label"
-              color={activeTab === 'register' ? colors.white : colors.muted}
-              style={styles.pillText}>
-              Register
-            </AppText>
-          </Pressable>
-        </View>
-
-        {/* Account Role Segmented Switcher - ONLY on Registration */}
-        {activeTab === 'register' ? (
-          <View style={styles.roleRow}>
-            <AppText variant="caption" color="#64748B" style={styles.roleLabel}>
-              REGISTER AS:
-            </AppText>
-            <View style={styles.rolePillContainer}>
-              <Pressable
-                style={[styles.rolePillBtn, role === 'USER' && styles.rolePillBtnActive]}
-                onPress={() => {
-                  setRole('USER');
-                  setErrorMessage(null);
-                }}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: role === 'USER' }}>
-                <Icon
-                  name="user"
-                  size={14}
-                  color={role === 'USER' ? colors.white : '#64748B'}
-                />
-                <AppText
-                  variant="label"
-                  color={role === 'USER' ? colors.white : '#64748B'}
-                  style={styles.rolePillText}>
-                  User / Seeker
-                </AppText>
-              </Pressable>
-
-              <Pressable
-                style={[styles.rolePillBtn, role === 'OWNER' && styles.rolePillBtnActive]}
-                onPress={() => {
-                  setRole('OWNER');
-                  setErrorMessage(null);
-                }}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: role === 'OWNER' }}>
-                <Icon
-                  name="key"
-                  size={14}
-                  color={role === 'OWNER' ? colors.white : '#64748B'}
-                />
-                <AppText
-                  variant="label"
-                  color={role === 'OWNER' ? colors.white : '#64748B'}
-                  style={styles.rolePillText}>
-                  Property Owner
-                </AppText>
-              </Pressable>
-            </View>
+          {/* Brand Logo on Top Left without tagline */}
+          <View style={styles.topBrandBlock}>
+            <Image
+              source={require('../assets/logo.png')}
+              style={styles.logoImage}
+              resizeMode="contain"
+            />
           </View>
-        ) : null}
 
-        {/* Error message if any */}
-        {errorMessage ? (
-          <View style={styles.errorBox}>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-              <View style={{ marginTop: 2 }}>
-                <Icon name="alert" size={16} color={colors.error} />
-              </View>
-              <AppText variant="caption" color={colors.error} style={styles.errorText}>
-                {errorMessage}
+          {/* Welcome Text on Left over clean white background */}
+          <View style={styles.welcomeBlock}>
+            <AppText variant="h1" color="#0F172A" style={styles.welcomeHeading}>
+              Welcome to
+            </AppText>
+            <AppText variant="h1" color="#0F172A" style={styles.brandNameHeading}>
+              SIIPL
+            </AppText>
+            <AppText variant="body" color="#64748B" style={styles.welcomeSubtitle}>
+              Your complete solution for Property & Construction Management
+            </AppText>
+          </View>
+        </View>
+
+        {/* Main Curved Card with Form */}
+        <View style={styles.cardContainer}>
+
+          {/* Login / Register Segmented Pill Switcher */}
+          <View style={styles.pillContainer}>
+            <Pressable
+              style={[styles.pillBtn, activeTab === 'login' && styles.pillBtnActive]}
+              onPress={() => {
+                setActiveTab('login');
+                setErrorMessage(null);
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'login' }}>
+              <AppText
+                variant="label"
+                color={activeTab === 'login' ? colors.white : colors.muted}
+                style={styles.pillText}>
+                Login
               </AppText>
-            </View>
+            </Pressable>
 
-            {/* Smart Recovery Actions when account exists or email/mobile is not verified */}
-            {(errorMessage.toLowerCase().includes('already exist') ||
-              errorMessage.toLowerCase().includes('not verified') ||
-              errorMessage.toLowerCase().includes('unverified') ||
-              errorMessage.toLowerCase().includes('please verify')) ? (
-              <View style={styles.recoveryBtnRow}>
+            <Pressable
+              style={[styles.pillBtn, activeTab === 'register' && styles.pillBtnActive]}
+              onPress={() => {
+                if (role === 'ADMIN' || role === 'STAFF') setRole('USER');
+                setActiveTab('register');
+                setErrorMessage(null);
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === 'register' }}>
+              <AppText
+                variant="label"
+                color={activeTab === 'register' ? colors.white : colors.muted}
+                style={styles.pillText}>
+                Register
+              </AppText>
+            </Pressable>
+          </View>
+
+          {/* Account Role Segmented Switcher - ONLY on Registration */}
+          {activeTab === 'register' ? (
+            <View style={styles.roleRow}>
+              <AppText variant="caption" color="#64748B" style={styles.roleLabel}>
+                REGISTER AS:
+              </AppText>
+              <View style={styles.rolePillContainer}>
                 <Pressable
+                  style={[styles.rolePillBtn, role === 'USER' && styles.rolePillBtnActive]}
                   onPress={() => {
-                    const cleanPhone = phone.trim().replace(/\s+/g, '');
-                    const targetMobile = cleanPhone.startsWith('+') ? cleanPhone : `+91${cleanPhone}`;
-                    const targetEmail = activeTab === 'register' ? email.trim() : (phone.includes('@') ? phone.trim() : email.trim());
-                    nav.navigate('OwnerVerification', {
-                      email: targetEmail,
-                      phone: targetMobile,
-                      role: role === 'OWNER' ? 'OWNER' : 'CUSTOMER',
-                      name: fullName.trim() || 'User',
-                      password,
-                      returnScreen,
-                    });
+                    setRole('USER');
+                    setErrorMessage(null);
                   }}
-                  style={styles.recoveryVerifyBtn}
-                  accessibilityRole="button"
-                >
-                  <AppText variant="caption" color="#FFFFFF" style={{ fontWeight: '700' }}>
-                    Verify with OTP →
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: role === 'USER' }}>
+                  <Icon
+                    name="user"
+                    size={14}
+                    color={role === 'USER' ? colors.white : '#64748B'}
+                  />
+                  <AppText
+                    variant="label"
+                    color={role === 'USER' ? colors.white : '#64748B'}
+                    style={styles.rolePillText}>
+                    User / Seeker
                   </AppText>
                 </Pressable>
 
-                {activeTab === 'register' ? (
-                  <Pressable
-                    onPress={() => {
-                      setActiveTab('login');
-                      setErrorMessage(null);
-                    }}
-                    style={styles.recoveryLoginBtn}
-                    accessibilityRole="button"
-                  >
-                    <AppText variant="caption" color="#0F2038" style={{ fontWeight: '700' }}>
-                      Go to Login
-                    </AppText>
-                  </Pressable>
-                ) : null}
+                <Pressable
+                  style={[styles.rolePillBtn, role === 'OWNER' && styles.rolePillBtnActive]}
+                  onPress={() => {
+                    setRole('OWNER');
+                    setErrorMessage(null);
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: role === 'OWNER' }}>
+                  <Icon
+                    name="key"
+                    size={14}
+                    color={role === 'OWNER' ? colors.white : '#64748B'}
+                  />
+                  <AppText
+                    variant="label"
+                    color={role === 'OWNER' ? colors.white : '#64748B'}
+                    style={styles.rolePillText}>
+                    Property Owner
+                  </AppText>
+                </Pressable>
               </View>
-            ) : null}
-          </View>
-        ) : null}
-
-        {/* Registration Extra Fields */}
-        {activeTab === 'register' ? (
-          <>
-            <View style={styles.inputWrapper}>
-              <View style={styles.inputIconCol}>
-                <Icon name="user" size={18} color={colors.muted} />
-              </View>
-              <TextInput
-                value={fullName}
-                onChangeText={setFullName}
-                onFocus={() => {
-                  scrollRef.current?.scrollTo({ y: 140, animated: true });
-                }}
-                placeholder={role === 'OWNER' ? 'Owner / Company Name' : 'Full Name'}
-                placeholderTextColor={colors.muted}
-                style={styles.textInput}
-              />
-            </View>
-
-            <View style={styles.inputWrapper}>
-              <View style={styles.inputIconCol}>
-                <Icon name="mail" size={18} color={colors.muted} />
-              </View>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                onFocus={() => {
-                  scrollRef.current?.scrollTo({ y: 200, animated: true });
-                }}
-                placeholder="Email Address"
-                placeholderTextColor={colors.muted}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                style={styles.textInput}
-              />
-            </View>
-          </>
-        ) : null}
-
-        {/* Mobile Number / Email Input */}
-        <View style={[
-          styles.inputWrapper,
-          !!errorMessage && (errorMessage.toLowerCase().startsWith('please enter your mobile') || errorMessage.toLowerCase().startsWith('please enter a valid 10-digit')) && styles.inputWrapperError,
-        ]}>
-          <View style={styles.inputIconCol}>
-            <Icon
-              name={activeTab === 'login' && phone.includes('@') ? 'mail' : 'phone'}
-              size={18}
-              color={!!errorMessage && (errorMessage.toLowerCase().startsWith('please enter your mobile') || errorMessage.toLowerCase().startsWith('please enter a valid 10-digit')) ? colors.error : colors.muted}
-            />
-          </View>
-          {activeTab === 'register' ? (
-            <View style={styles.countryCodeBadge}>
-              <AppText variant="label" color={colors.ink} style={styles.countryCodeText}>
-                +91
-              </AppText>
             </View>
           ) : null}
-          <TextInput
-            value={phone}
-            onChangeText={t => {
-              let clean = t;
-              if (activeTab === 'register') {
-                // Register: strictly digits only, max 10 digits
-                clean = t.replace(/\D/g, '').slice(0, 10);
-              } else {
-                // Login: if typing a phone number (no letters or '@'), strip non-digits and cap to 10 digits
-                const isEmailInput = /[a-zA-Z@]/.test(t);
-                if (!isEmailInput) {
-                  clean = t.replace(/\D/g, '').slice(0, 10);
-                }
-              }
-              setPhone(clean);
-              if (errorMessage) setErrorMessage(null);
-              if (isKnownOwner(clean)) {
-                setRole('OWNER');
-              }
-            }}
-            onFocus={() => {
-              scrollRef.current?.scrollTo({ y: activeTab === 'register' ? 260 : 120, animated: true });
-            }}
-            placeholder={activeTab === 'login' ? 'Mobile Number or Email' : '10-digit Mobile Number'}
-            placeholderTextColor={colors.muted}
-            keyboardType={activeTab === 'login' ? 'email-address' : 'phone-pad'}
-            autoCapitalize="none"
-            maxLength={
-              activeTab === 'register'
-                ? 10
-                : (!/[a-zA-Z@]/.test(phone) && phone.length > 0 ? 10 : 100)
-            }
-            style={styles.textInput}
-          />
-        </View>
 
-        {/* Password Input */}
-        <View style={styles.inputWrapper}>
-          <View style={styles.inputIconCol}>
-            <Icon name="shield" size={18} color={colors.muted} />
-          </View>
-          <TextInput
-            value={password}
-            onChangeText={setPassword}
-            onFocus={() => {
-              scrollRef.current?.scrollTo({ y: activeTab === 'register' ? 320 : 180, animated: true });
-            }}
-            placeholder="Password"
-            placeholderTextColor={colors.muted}
-            secureTextEntry={!showPassword}
-            style={styles.textInput}
-          />
-          <Pressable
-            onPress={() => setShowPassword((p: boolean) => !p)}
-            style={styles.eyeBtn}
-            accessibilityRole="button"
-            accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}>
-            <Icon name={showPassword ? 'eyeOff' : 'eye'} size={18} color={colors.muted} />
-          </Pressable>
-        </View>
-
-        {/* Confirm Password for Register */}
-        {activeTab === 'register' ? (
-          <>
-            <View style={styles.inputWrapper}>
-              <View style={styles.inputIconCol}>
-                <Icon name="shield" size={18} color={colors.muted} />
+          {/* Error message if any */}
+          {errorMessage ? (
+            <View style={styles.errorBox}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+                <View style={{ marginTop: 2 }}>
+                  <Icon name="alert" size={16} color={colors.error} />
+                </View>
+                <AppText variant="caption" color={colors.error} style={styles.errorText}>
+                  {errorMessage}
+                </AppText>
               </View>
-              <TextInput
-                value={confirmPassword}
-                onChangeText={setConfirmPassword}
-                onFocus={() => {
-                  scrollRef.current?.scrollTo({ y: 380, animated: true });
-                }}
-                placeholder="Confirm Password"
-                placeholderTextColor={colors.muted}
-                secureTextEntry={!showPassword}
-                style={styles.textInput}
+
+              {/* Smart Recovery Actions when account exists or email/mobile is not verified */}
+              {(errorMessage.toLowerCase().includes('already exist') ||
+                errorMessage.toLowerCase().includes('not verified') ||
+                errorMessage.toLowerCase().includes('unverified') ||
+                errorMessage.toLowerCase().includes('please verify')) ? (
+                <View style={styles.recoveryBtnRow}>
+                  <Pressable
+                    onPress={() => {
+                      const cleanPhone = phone.trim().replace(/\s+/g, '');
+                      const targetMobile = cleanPhone.startsWith('+') ? cleanPhone : `+91${cleanPhone}`;
+                      const targetEmail = activeTab === 'register' ? email.trim() : (phone.includes('@') ? phone.trim() : email.trim());
+                      nav.navigate('OwnerVerification', {
+                        email: targetEmail,
+                        phone: targetMobile,
+                        role: role === 'OWNER' ? 'OWNER' : 'CUSTOMER',
+                        name: fullName.trim() || 'User',
+                        password,
+                        returnScreen,
+                      });
+                    }}
+                    style={styles.recoveryVerifyBtn}
+                    accessibilityRole="button"
+                  >
+                    <AppText variant="caption" color="#FFFFFF" style={{ fontWeight: '700' }}>
+                      Verify with OTP →
+                    </AppText>
+                  </Pressable>
+
+                  {activeTab === 'register' ? (
+                    <Pressable
+                      onPress={() => {
+                        setActiveTab('login');
+                        setErrorMessage(null);
+                      }}
+                      style={styles.recoveryLoginBtn}
+                      accessibilityRole="button"
+                    >
+                      <AppText variant="caption" color="#0F2038" style={{ fontWeight: '700' }}>
+                        Go to Login
+                      </AppText>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Registration Extra Fields */}
+          {activeTab === 'register' ? (
+            <>
+              <View style={styles.inputWrapper}>
+                <View style={styles.inputIconCol}>
+                  <Icon name="user" size={18} color={colors.muted} />
+                </View>
+                <TextInput
+                  value={fullName}
+                  onChangeText={setFullName}
+                  onFocus={() => {
+                    scrollToForm(210);
+                  }}
+                  placeholder={role === 'OWNER' ? 'Owner / Company Name' : 'Full Name'}
+                  placeholderTextColor={colors.muted}
+                  style={styles.textInput}
+                />
+              </View>
+
+              <View style={styles.inputWrapper}>
+                <View style={styles.inputIconCol}>
+                  <Icon name="mail" size={18} color={colors.muted} />
+                </View>
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  onFocus={() => {
+                    scrollToForm(260);
+                  }}
+                  placeholder="Email Address"
+                  placeholderTextColor={colors.muted}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  style={styles.textInput}
+                />
+              </View>
+            </>
+          ) : null}
+
+          {/* Mobile Number / Email Input */}
+          <View style={[
+            styles.inputWrapper,
+            !!errorMessage && (errorMessage.toLowerCase().startsWith('please enter your mobile') || errorMessage.toLowerCase().startsWith('please enter a valid 10-digit')) && styles.inputWrapperError,
+          ]}>
+            <View style={styles.inputIconCol}>
+              <Icon
+                name={activeTab === 'login' && phone.includes('@') ? 'mail' : 'phone'}
+                size={18}
+                color={!!errorMessage && (errorMessage.toLowerCase().startsWith('please enter your mobile') || errorMessage.toLowerCase().startsWith('please enter a valid 10-digit')) ? colors.error : colors.muted}
               />
-              <Pressable
-                onPress={() => setShowPassword((p: boolean) => !p)}
-                style={styles.eyeBtn}
-                accessibilityRole="button"
-                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}>
-                <Icon name={showPassword ? 'eyeOff' : 'eye'} size={18} color={colors.muted} />
-              </Pressable>
             </View>
-
-            {/* Terms & Conditions & Privacy Policy Agreement */}
-            <View style={styles.legalConsentContainer}>
-              {/* Terms Checkbox Row */}
-              <Pressable
-                style={styles.consentRow}
-                onPress={() => setTermsAccepted((v: boolean) => !v)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: termsAccepted }}
-              >
-                <View style={[styles.checkbox, termsAccepted && styles.checkboxActive]}>
-                  {termsAccepted ? <Icon name="check" size={11} color={colors.white} /> : null}
-                </View>
-                <View style={styles.consentTextWrap}>
-                  <AppText variant="caption" color={colors.body} style={styles.consentBaseText}>
-                    I agree to the{' '}
-                    <AppText
-                      variant="caption"
-                      color="#0F2038"
-                      style={styles.legalLinkText}
-                      onPress={() => nav.navigate('Legal', { doc: 'terms-and-conditions' })}
-                    >
-                      Terms & Conditions
-                    </AppText>
-                  </AppText>
-                </View>
-              </Pressable>
-
-              {/* Privacy Policy Checkbox Row */}
-              <Pressable
-                style={styles.consentRow}
-                onPress={() => setPrivacyAccepted((v: boolean) => !v)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: privacyAccepted }}
-              >
-                <View style={[styles.checkbox, privacyAccepted && styles.checkboxActive]}>
-                  {privacyAccepted ? <Icon name="check" size={11} color={colors.white} /> : null}
-                </View>
-                <View style={styles.consentTextWrap}>
-                  <AppText variant="caption" color={colors.body} style={styles.consentBaseText}>
-                    I have read & accept the{' '}
-                    <AppText
-                      variant="caption"
-                      color="#0F2038"
-                      style={styles.legalLinkText}
-                      onPress={() => nav.navigate('Legal', { doc: 'privacy-policy' })}
-                    >
-                      Privacy Policy
-                    </AppText>
-                  </AppText>
-                </View>
-              </Pressable>
-            </View>
-          </>
-        ) : null}
-
-        {/* Remember me & Forgot Password Row */}
-        {activeTab === 'login' ? (
-          <View style={styles.auxRow}>
-            <Pressable
-              style={styles.rememberRow}
-              onPress={() => setRememberMe((p: boolean) => !p)}>
-              <View style={[styles.checkbox, rememberMe && styles.checkboxActive]}>
-                {rememberMe ? <Icon name="check" size={12} color={colors.white} /> : null}
+            {activeTab === 'register' ? (
+              <View style={styles.countryCodeBadge}>
+                <AppText variant="label" color={colors.ink} style={styles.countryCodeText}>
+                  +91
+                </AppText>
               </View>
-              <AppText variant="caption" color={colors.body} style={styles.auxText}>
-                Remember me
-              </AppText>
-            </Pressable>
+            ) : null}
+            <TextInput
+              value={phone}
+              onChangeText={t => {
+                let clean = t;
+                if (activeTab === 'register') {
+                  // Register: strictly digits only, max 10 digits
+                  clean = t.replace(/\D/g, '').slice(0, 10);
+                } else {
+                  // Login: if typing a phone number (no letters or '@'), strip non-digits and cap to 10 digits
+                  const isEmailInput = /[a-zA-Z@]/.test(t);
+                  if (!isEmailInput) {
+                    clean = t.replace(/\D/g, '').slice(0, 10);
+                  }
+                }
+                setPhone(clean);
+                if (errorMessage) setErrorMessage(null);
+                if (isKnownOwner(clean)) {
+                  setRole('OWNER');
+                }
+              }}
+              onFocus={() => {
+                scrollToForm(activeTab === 'register' ? 310 : 210);
+              }}
+              returnKeyType="next"
+              onSubmitEditing={() => passwordInputRef.current?.focus()}
+              placeholder={activeTab === 'login' ? 'Mobile Number or Email' : '10-digit Mobile Number'}
+              placeholderTextColor={colors.muted}
+              keyboardType={activeTab === 'login' ? 'email-address' : 'phone-pad'}
+              autoCapitalize="none"
+              maxLength={
+                activeTab === 'register'
+                  ? 10
+                  : (!/[a-zA-Z@]/.test(phone) && phone.length > 0 ? 10 : 100)
+              }
+              style={styles.textInput}
+            />
+          </View>
 
+          {/* Password Input */}
+          <View style={styles.inputWrapper}>
+            <View style={styles.inputIconCol}>
+              <Icon name="shield" size={18} color={colors.muted} />
+            </View>
+            <TextInput
+              ref={passwordInputRef}
+              value={password}
+              onChangeText={setPassword}
+              onFocus={() => {
+                scrollToForm(activeTab === 'register' ? 360 : 240);
+              }}
+              returnKeyType={activeTab === 'login' ? 'done' : 'next'}
+              onSubmitEditing={() => {
+                if (activeTab === 'login' && !loading) handleAction();
+              }}
+              placeholder="Password"
+              placeholderTextColor={colors.muted}
+              secureTextEntry={!showPassword}
+              style={styles.textInput}
+            />
+            <Pressable
+              onPress={() => setShowPassword((p: boolean) => !p)}
+              style={styles.eyeBtn}
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}>
+              <Icon name={showPassword ? 'eyeOff' : 'eye'} size={18} color={colors.muted} />
+            </Pressable>
+          </View>
+
+          {/* Confirm Password for Register */}
+          {activeTab === 'register' ? (
+            <>
+              <View style={styles.inputWrapper}>
+                <View style={styles.inputIconCol}>
+                  <Icon name="shield" size={18} color={colors.muted} />
+                </View>
+                <TextInput
+                  value={confirmPassword}
+                  onChangeText={setConfirmPassword}
+                  onFocus={() => {
+                    scrollToForm(420);
+                  }}
+                  placeholder="Confirm Password"
+                  placeholderTextColor={colors.muted}
+                  secureTextEntry={!showPassword}
+                  style={styles.textInput}
+                />
+                <Pressable
+                  onPress={() => setShowPassword((p: boolean) => !p)}
+                  style={styles.eyeBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}>
+                  <Icon name={showPassword ? 'eyeOff' : 'eye'} size={18} color={colors.muted} />
+                </Pressable>
+              </View>
+
+              {/* Terms & Conditions & Privacy Policy Agreement */}
+              <View style={styles.legalConsentContainer}>
+                {/* Terms Checkbox Row */}
+                <Pressable
+                  style={styles.consentRow}
+                  onPress={() => setTermsAccepted((v: boolean) => !v)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: termsAccepted }}
+                >
+                  <View style={[styles.checkbox, termsAccepted && styles.checkboxActive]}>
+                    {termsAccepted ? <Icon name="check" size={11} color={colors.white} /> : null}
+                  </View>
+                  <View style={styles.consentTextWrap}>
+                    <AppText variant="caption" color={colors.body} style={styles.consentBaseText}>
+                      I agree to the{' '}
+                      <AppText
+                        variant="caption"
+                        color="#0F2038"
+                        style={styles.legalLinkText}
+                        onPress={() => nav.navigate('Legal', { doc: 'terms-and-conditions' })}
+                      >
+                        Terms & Conditions
+                      </AppText>
+                    </AppText>
+                  </View>
+                </Pressable>
+
+                {/* Privacy Policy Checkbox Row */}
+                <Pressable
+                  style={styles.consentRow}
+                  onPress={() => setPrivacyAccepted((v: boolean) => !v)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: privacyAccepted }}
+                >
+                  <View style={[styles.checkbox, privacyAccepted && styles.checkboxActive]}>
+                    {privacyAccepted ? <Icon name="check" size={11} color={colors.white} /> : null}
+                  </View>
+                  <View style={styles.consentTextWrap}>
+                    <AppText variant="caption" color={colors.body} style={styles.consentBaseText}>
+                      I have read & accept the{' '}
+                      <AppText
+                        variant="caption"
+                        color="#0F2038"
+                        style={styles.legalLinkText}
+                        onPress={() => nav.navigate('Legal', { doc: 'privacy-policy' })}
+                      >
+                        Privacy Policy
+                      </AppText>
+                    </AppText>
+                  </View>
+                </Pressable>
+              </View>
+            </>
+          ) : null}
+
+          {/* Remember me & Forgot Password Row */}
+          {activeTab === 'login' ? (
+            <View style={styles.auxRow}>
+              <Pressable
+                style={styles.rememberRow}
+                onPress={() => setRememberMe((p: boolean) => !p)}>
+                <View style={[styles.checkbox, rememberMe && styles.checkboxActive]}>
+                  {rememberMe ? <Icon name="check" size={12} color={colors.white} /> : null}
+                </View>
+                <AppText variant="caption" color={colors.body} style={styles.auxText}>
+                  Remember me
+                </AppText>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setForgotInput(phone.trim());
+                  setForgotStatus('IDLE');
+                  setForgotMessage('');
+                  setForgotStep('REQUEST');
+                  setForgotOtp('');
+                  setForgotVerificationId('');
+                  setForgotResetToken('');
+                  setForgotNewPassword('');
+                  setForgotConfirmPassword('');
+                  setShowForgotModal(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Forgot Password">
+                <AppText variant="caption" color="#0F2038" style={styles.forgotText}>
+                  Forgot Password?
+                </AppText>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {/* Crimson Red Gradient-like Primary CTA */}
+          <Pressable
+            style={[styles.primaryCta, loading && styles.ctaDisabled]}
+            onPress={handleAction}
+            disabled={loading}
+            accessibilityRole="button">
+            <AppText variant="label" color={colors.white} style={styles.ctaLabel}>
+              {activeTab === 'login'
+                ? 'Login  →'
+                : role === 'OWNER'
+                  ? 'Register as Owner  →'
+                  : 'Create Account  →'}
+            </AppText>
+          </Pressable>
+
+          {/* Bottom Switcher */}
+          <View style={styles.bottomSwitchRow}>
+            <AppText variant="caption" color={colors.muted}>
+              {activeTab === 'login'
+                ? "Don't have an account? "
+                : 'Already have an account? '}
+            </AppText>
             <Pressable
               onPress={() => {
-                setForgotInput(phone.trim());
-                setForgotStatus('IDLE');
-                setForgotMessage('');
-                setForgotStep('REQUEST');
-                setForgotOtp('');
-                setForgotVerificationId('');
-                setForgotResetToken('');
-                setForgotNewPassword('');
-                setForgotConfirmPassword('');
-                setShowForgotModal(true);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Forgot Password">
-              <AppText variant="caption" color="#0F2038" style={styles.forgotText}>
-                Forgot Password?
+                setActiveTab((t: 'login' | 'register') => {
+                  if (t === 'login' && (role === 'ADMIN' || role === 'STAFF')) setRole('USER');
+                  return t === 'login' ? 'register' : 'login';
+                });
+                setErrorMessage(null);
+              }}>
+              <AppText variant="label" color={colors.ink} style={styles.signUpText}>
+                {activeTab === 'login' ? 'Sign Up' : 'Sign In'}
               </AppText>
             </Pressable>
           </View>
-        ) : null}
 
-        {/* Crimson Red Gradient-like Primary CTA */}
-        <Pressable
-          style={[styles.primaryCta, loading && styles.ctaDisabled]}
-          onPress={handleAction}
-          disabled={loading}
-          accessibilityRole="button">
-          <AppText variant="label" color={colors.white} style={styles.ctaLabel}>
-            {activeTab === 'login'
-              ? 'Login  →'
-              : role === 'OWNER'
-              ? 'Register as Owner  →'
-              : 'Create Account  →'}
-          </AppText>
-        </Pressable>
-
-        {/* Bottom Switcher */}
-        <View style={styles.bottomSwitchRow}>
-          <AppText variant="caption" color={colors.muted}>
-            {activeTab === 'login'
-              ? "Don't have an account? "
-              : 'Already have an account? '}
-          </AppText>
-          <Pressable
-            onPress={() => {
-              setActiveTab((t: 'login' | 'register') => {
-                if (t === 'login' && (role === 'ADMIN' || role === 'STAFF')) setRole('USER');
-                return t === 'login' ? 'register' : 'login';
-              });
-              setErrorMessage(null);
-            }}>
-            <AppText variant="label" color={colors.ink} style={styles.signUpText}>
-              {activeTab === 'login' ? 'Sign Up' : 'Sign In'}
-            </AppText>
-          </Pressable>
+          {/* Hidden Accessibility & Test Discovery Anchors */}
+          <View style={styles.accessibilityHelper} accessible={false}>
+            <AppText variant="caption">Find Your Place with SIIPL</AppText>
+            <AppText variant="caption">Property Seeker</AppText>
+            <Pressable onPress={() => { setRole('USER'); setActiveTab('login'); }}>
+              <AppText variant="caption">Continue as User</AppText>
+            </Pressable>
+            <AppText variant="caption">Property Owner</AppText>
+            <Pressable onPress={() => { setRole('OWNER'); setActiveTab('login'); }}>
+              <AppText variant="caption">Continue as Owner</AppText>
+            </Pressable>
+          </View>
         </View>
 
-        {/* Hidden Accessibility & Test Discovery Anchors */}
-        <View style={styles.accessibilityHelper} accessible={false}>
-          <AppText variant="caption">Find Your Place with SIIPL</AppText>
-          <AppText variant="caption">Property Seeker</AppText>
-          <Pressable onPress={() => { setRole('USER'); setActiveTab('login'); }}>
-            <AppText variant="caption">Continue as User</AppText>
-          </Pressable>
-          <AppText variant="caption">Property Owner</AppText>
-          <Pressable onPress={() => { setRole('OWNER'); setActiveTab('login'); }}>
-            <AppText variant="caption">Continue as Owner</AppText>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Forgot Password Modal */}
-      <Modal
-        visible={showForgotModal}
-        transparent
-        animationType="fade"
-        onRequestClose={closeForgotPassword}>
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={closeForgotPassword}>
+        {/* Forgot Password Modal */}
+        <Modal
+          visible={showForgotModal}
+          transparent
+          animationType="fade"
+          onRequestClose={closeForgotPassword}>
           <Pressable
-            style={styles.modalCard}
-            onPress={e => e.stopPropagation()}>
-            <View style={styles.modalHeaderRow}>
-              <View style={styles.modalIconWrap}>
-                <Icon name="shield" size={22} color="#0F2038" />
-              </View>
-              <Pressable
-                onPress={closeForgotPassword}
-                hitSlop={12}
-                style={styles.modalCloseBtn}>
-                <Icon name="x" size={20} color={colors.muted} />
-              </Pressable>
-            </View>
-
-            <AppText variant="h2" color={colors.ink} style={styles.modalTitle}>
-              Reset Password
-            </AppText>
-            <AppText variant="body" color={colors.muted} style={styles.modalSubtitle}>
-              {forgotStep === 'REQUEST'
-                ? 'Enter your registered email address or mobile number to receive a verification code.'
-                : forgotStep === 'VERIFY'
-                  ? 'Enter the verification code sent to your registered account.'
-                  : forgotStep === 'RESET'
-                    ? 'Choose a new password for your account.'
-                    : 'Your password has been updated.'}
-            </AppText>
-
-            {forgotStatus === 'ERROR' && forgotMessage ? (
-              <View style={styles.modalAlertError}>
-                <Icon name="alert" size={16} color={colors.error} />
-                <AppText variant="caption" color={colors.error} style={styles.modalAlertText}>
-                  {forgotMessage}
-                </AppText>
-              </View>
-            ) : null}
-
-            {forgotStatus === 'SUCCESS' && forgotMessage ? (
-              <View style={styles.modalAlertSuccess}>
-                <Icon name="check" size={18} color="#166534" />
-                <AppText variant="body" color="#166534" style={styles.modalAlertTextSuccess}>
-                  {forgotMessage}
-                </AppText>
-              </View>
-            ) : null}
-
-            {forgotStep === 'REQUEST' ? (
-              <>
-                <View style={[styles.inputWrapper, { marginTop: spacing.md }]}>
-                  <View style={styles.inputIconCol}>
-                    <Icon name={forgotInput.includes('@') ? 'mail' : 'phone'} size={18} color={colors.muted} />
-                  </View>
-                  <TextInput
-                    value={forgotInput}
-                    onChangeText={setForgotInput}
-                    placeholder="Enter email or mobile number"
-                    placeholderTextColor={colors.muted}
-                    autoCapitalize="none"
-                    keyboardType={forgotInput.includes('@') ? 'email-address' : 'phone-pad'}
-                    style={styles.textInput}
-                  />
+            style={styles.modalOverlay}
+            onPress={closeForgotPassword}>
+            <Pressable
+              style={styles.modalCard}
+              onPress={e => e.stopPropagation()}>
+              <View style={styles.modalHeaderRow}>
+                <View style={styles.modalIconWrap}>
+                  <Icon name="shield" size={22} color="#0F2038" />
                 </View>
+                <Pressable
+                  onPress={closeForgotPassword}
+                  hitSlop={12}
+                  style={styles.modalCloseBtn}>
+                  <Icon name="x" size={20} color={colors.muted} />
+                </Pressable>
+              </View>
 
+              <AppText variant="h2" color={colors.ink} style={styles.modalTitle}>
+                Reset Password
+              </AppText>
+              <AppText variant="body" color={colors.muted} style={styles.modalSubtitle}>
+                {forgotStep === 'REQUEST'
+                  ? 'Enter your registered email address or mobile number to receive a verification code.'
+                  : forgotStep === 'VERIFY'
+                    ? 'Enter the verification code sent to your registered account.'
+                    : forgotStep === 'RESET'
+                      ? 'Choose a new password for your account.'
+                      : 'Your password has been updated.'}
+              </AppText>
+
+              {forgotStatus === 'ERROR' && forgotMessage ? (
+                <View style={styles.modalAlertError}>
+                  <Icon name="alert" size={16} color={colors.error} />
+                  <AppText variant="caption" color={colors.error} style={styles.modalAlertText}>
+                    {forgotMessage}
+                  </AppText>
+                </View>
+              ) : null}
+
+              {forgotStatus === 'SUCCESS' && forgotMessage ? (
+                <View style={styles.modalAlertSuccess}>
+                  <Icon name="check" size={18} color="#166534" />
+                  <AppText variant="body" color="#166534" style={styles.modalAlertTextSuccess}>
+                    {forgotMessage}
+                  </AppText>
+                </View>
+              ) : null}
+
+              {forgotStep === 'REQUEST' ? (
+                <>
+                  <View style={[styles.inputWrapper, { marginTop: spacing.md }]}>
+                    <View style={styles.inputIconCol}>
+                      <Icon name={forgotInput.includes('@') ? 'mail' : 'phone'} size={18} color={colors.muted} />
+                    </View>
+                    <TextInput
+                      value={forgotInput}
+                      onChangeText={setForgotInput}
+                      placeholder="Enter email or mobile number"
+                      placeholderTextColor={colors.muted}
+                      autoCapitalize="none"
+                      keyboardType={forgotInput.includes('@') ? 'email-address' : 'phone-pad'}
+                      style={styles.textInput}
+                    />
+                  </View>
+
+                  <Button
+                    label={forgotLoading ? 'Sending Code...' : 'Send Verification Code'}
+                    variant="primary"
+                    onPress={handleForgotPassword}
+                    disabled={forgotLoading}
+                    style={styles.modalSubmitBtn}
+                  />
+                </>
+              ) : null}
+
+              {forgotStep === 'VERIFY' ? (
+                <>
+                  <View style={[styles.inputWrapper, { marginTop: spacing.md }]}>
+                    <View style={styles.inputIconCol}>
+                      <Icon name="shield" size={18} color={colors.muted} />
+                    </View>
+                    <TextInput
+                      value={forgotOtp}
+                      onChangeText={setForgotOtp}
+                      placeholder="Verification code"
+                      placeholderTextColor={colors.muted}
+                      keyboardType="number-pad"
+                      maxLength={8}
+                      style={styles.textInput}
+                    />
+                  </View>
+                  <Button
+                    label={forgotLoading ? 'Verifying...' : 'Verify Code'}
+                    variant="primary"
+                    onPress={handleVerifyForgotOtp}
+                    disabled={forgotLoading}
+                    style={styles.modalSubmitBtn}
+                  />
+                </>
+              ) : null}
+
+              {forgotStep === 'RESET' ? (
+                <>
+                  <View style={[styles.inputWrapper, { marginTop: spacing.md }]}>
+                    <View style={styles.inputIconCol}>
+                      <Icon name="shield" size={18} color={colors.muted} />
+                    </View>
+                    <TextInput
+                      value={forgotNewPassword}
+                      onChangeText={setForgotNewPassword}
+                      placeholder="New password"
+                      placeholderTextColor={colors.muted}
+                      secureTextEntry={!showForgotNewPassword}
+                      autoCapitalize="none"
+                      style={styles.textInput}
+                    />
+                    <Pressable
+                      onPress={() => setShowForgotNewPassword((p: boolean) => !p)}
+                      style={styles.eyeBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={showForgotNewPassword ? 'Hide password' : 'Show password'}>
+                      <Icon name={showForgotNewPassword ? 'eyeOff' : 'eye'} size={18} color={colors.muted} />
+                    </Pressable>
+                  </View>
+                  <View style={[styles.inputWrapper, { marginTop: spacing.sm }]}>
+                    <View style={styles.inputIconCol}>
+                      <Icon name="shield" size={18} color={colors.muted} />
+                    </View>
+                    <TextInput
+                      value={forgotConfirmPassword}
+                      onChangeText={setForgotConfirmPassword}
+                      placeholder="Confirm new password"
+                      placeholderTextColor={colors.muted}
+                      secureTextEntry={!showForgotConfirmPassword}
+                      autoCapitalize="none"
+                      style={styles.textInput}
+                    />
+                    <Pressable
+                      onPress={() => setShowForgotConfirmPassword((p: boolean) => !p)}
+                      style={styles.eyeBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={showForgotConfirmPassword ? 'Hide password' : 'Show password'}>
+                      <Icon name={showForgotConfirmPassword ? 'eyeOff' : 'eye'} size={18} color={colors.muted} />
+                    </Pressable>
+                  </View>
+                  <Button
+                    label={forgotLoading ? 'Updating Password...' : 'Reset Password'}
+                    variant="primary"
+                    onPress={handleResetForgotPassword}
+                    disabled={forgotLoading}
+                    style={styles.modalSubmitBtn}
+                  />
+                </>
+              ) : null}
+
+              {forgotStep === 'DONE' ? (
                 <Button
-                  label={forgotLoading ? 'Sending Code...' : 'Send Verification Code'}
+                  label="Back to Login"
                   variant="primary"
-                  onPress={handleForgotPassword}
-                  disabled={forgotLoading}
+                  onPress={closeForgotPassword}
                   style={styles.modalSubmitBtn}
                 />
-              </>
-            ) : null}
+              ) : null}
 
-            {forgotStep === 'VERIFY' ? (
-              <>
-                <View style={[styles.inputWrapper, { marginTop: spacing.md }]}>
-                  <View style={styles.inputIconCol}>
-                    <Icon name="shield" size={18} color={colors.muted} />
-                  </View>
-                  <TextInput
-                    value={forgotOtp}
-                    onChangeText={setForgotOtp}
-                    placeholder="Verification code"
-                    placeholderTextColor={colors.muted}
-                    keyboardType="number-pad"
-                    maxLength={8}
-                    style={styles.textInput}
-                  />
-                </View>
-                <Button
-                  label={forgotLoading ? 'Verifying...' : 'Verify Code'}
-                  variant="primary"
-                  onPress={handleVerifyForgotOtp}
-                  disabled={forgotLoading}
-                  style={styles.modalSubmitBtn}
-                />
-              </>
-            ) : null}
-
-            {forgotStep === 'RESET' ? (
-              <>
-                <View style={[styles.inputWrapper, { marginTop: spacing.md }]}>
-                  <View style={styles.inputIconCol}>
-                    <Icon name="shield" size={18} color={colors.muted} />
-                  </View>
-                  <TextInput
-                    value={forgotNewPassword}
-                    onChangeText={setForgotNewPassword}
-                    placeholder="New password"
-                    placeholderTextColor={colors.muted}
-                    secureTextEntry={!showForgotNewPassword}
-                    autoCapitalize="none"
-                    style={styles.textInput}
-                  />
-                  <Pressable
-                    onPress={() => setShowForgotNewPassword((p: boolean) => !p)}
-                    style={styles.eyeBtn}
-                    accessibilityRole="button"
-                    accessibilityLabel={showForgotNewPassword ? 'Hide password' : 'Show password'}>
-                    <Icon name={showForgotNewPassword ? 'eyeOff' : 'eye'} size={18} color={colors.muted} />
-                  </Pressable>
-                </View>
-                <View style={[styles.inputWrapper, { marginTop: spacing.sm }]}>
-                  <View style={styles.inputIconCol}>
-                    <Icon name="shield" size={18} color={colors.muted} />
-                  </View>
-                  <TextInput
-                    value={forgotConfirmPassword}
-                    onChangeText={setForgotConfirmPassword}
-                    placeholder="Confirm new password"
-                    placeholderTextColor={colors.muted}
-                    secureTextEntry={!showForgotConfirmPassword}
-                    autoCapitalize="none"
-                    style={styles.textInput}
-                  />
-                  <Pressable
-                    onPress={() => setShowForgotConfirmPassword((p: boolean) => !p)}
-                    style={styles.eyeBtn}
-                    accessibilityRole="button"
-                    accessibilityLabel={showForgotConfirmPassword ? 'Hide password' : 'Show password'}>
-                    <Icon name={showForgotConfirmPassword ? 'eyeOff' : 'eye'} size={18} color={colors.muted} />
-                  </Pressable>
-                </View>
-                <Button
-                  label={forgotLoading ? 'Updating Password...' : 'Reset Password'}
-                  variant="primary"
-                  onPress={handleResetForgotPassword}
-                  disabled={forgotLoading}
-                  style={styles.modalSubmitBtn}
-                />
-              </>
-            ) : null}
-
-            {forgotStep === 'DONE' ? (
               <Button
-                label="Back to Login"
-                variant="primary"
+                label="Cancel"
+                variant="ghost"
                 onPress={closeForgotPassword}
-                style={styles.modalSubmitBtn}
+                style={styles.modalCancelBtn}
               />
-            ) : null}
-
-            <Button
-              label="Cancel"
-              variant="ghost"
-              onPress={closeForgotPassword}
-              style={styles.modalCancelBtn}
-            />
+            </Pressable>
           </Pressable>
-        </Pressable>
-      </Modal>
-    </ScrollView>
+        </Modal>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }

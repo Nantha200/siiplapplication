@@ -115,7 +115,7 @@ export function PropertyDashboardScreen() {
     };
   }, [nav, session?.user?.role]);
 
-  
+
   // User Profile Dropdown Modal State
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const [showAccountModal, setShowAccountModal] = useState(false);
@@ -513,530 +513,530 @@ export function PropertyDashboardScreen() {
           />
         }>
 
-      <NetworkBanner />
+        <NetworkBanner />
 
-      {/* 3. Hero Banner Card ("Find Your Perfect Home") - SCROLLABLE CAROUSEL */}
-      <Animated.View
-        style={[
-          styles.heroSection,
-          {
-            opacity: bannerAnim,
-            transform: [
-              {
-                translateY: bannerAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [25, 0],
-                }),
-              },
-            ],
-          },
-        ]}>
-        <FlatList
-          ref={bannerFlatListRef}
-          horizontal
-          nestedScrollEnabled={true}
-          pagingEnabled={false}
-          snapToInterval={CARD_WIDTH + spacing.md}
-          snapToAlignment="center"
-          decelerationRate="fast"
-          data={BANNER_SLIDES}
-          keyExtractor={item => item.id}
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: spacing.lg }}
-          ItemSeparatorComponent={BannerSeparator}
-          getItemLayout={(_, index) => ({
-            length: CARD_WIDTH + spacing.md,
-            offset: (CARD_WIDTH + spacing.md) * index,
-            index,
-          })}
-          onMomentumScrollEnd={e => {
-            const offsetX = e.nativeEvent.contentOffset.x;
-            const idx = Math.round(offsetX / (CARD_WIDTH + spacing.md));
-            setActiveSlideIdx(idx);
-          }}
-          renderItem={({ item }) => (
-            <View style={[styles.heroCard, { width: CARD_WIDTH }]}>
-              {/* Background House Image spanning right side */}
-              <Image
-                source={{ uri: item.imageUri, cache: 'force-cache' }}
-                style={styles.heroCardBgImage}
-                resizeMode="cover"
-                progressiveRenderingEnabled={true}
-                fadeDuration={200}
-              />
+        {/* 3. Hero Banner Card ("Find Your Perfect Home") - SCROLLABLE CAROUSEL */}
+        <Animated.View
+          style={[
+            styles.heroSection,
+            {
+              opacity: bannerAnim,
+              transform: [
+                {
+                  translateY: bannerAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [25, 0],
+                  }),
+                },
+              ],
+            },
+          ]}>
+          <FlatList
+            ref={bannerFlatListRef}
+            horizontal
+            nestedScrollEnabled={true}
+            pagingEnabled={false}
+            snapToInterval={CARD_WIDTH + spacing.md}
+            snapToAlignment="center"
+            decelerationRate="fast"
+            data={BANNER_SLIDES}
+            keyExtractor={item => item.id}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: spacing.lg }}
+            ItemSeparatorComponent={BannerSeparator}
+            getItemLayout={(_, index) => ({
+              length: CARD_WIDTH + spacing.md,
+              offset: (CARD_WIDTH + spacing.md) * index,
+              index,
+            })}
+            onMomentumScrollEnd={e => {
+              const offsetX = e.nativeEvent.contentOffset.x;
+              const idx = Math.round(offsetX / (CARD_WIDTH + spacing.md));
+              setActiveSlideIdx(idx);
+            }}
+            renderItem={({ item }) => (
+              <View style={[styles.heroCard, { width: CARD_WIDTH }]}>
+                {/* Background House Image spanning right side */}
+                <Image
+                  source={{ uri: item.imageUri, cache: 'force-cache' }}
+                  style={styles.heroCardBgImage}
+                  resizeMode="cover"
+                  progressiveRenderingEnabled={true}
+                  fadeDuration={200}
+                />
 
-              {/* Floating script accent on top right */}
-              <View style={styles.heroSloganWrap}>
-                <AppText variant="caption" color="#475569" style={styles.heroSloganText}>
-                  {item.slogan}
-                </AppText>
-              </View>
-
-              {/* Left Content Overlay with organic curved mask */}
-              <View style={styles.heroContentOverlay}>
-                <View style={[styles.heroPillBadge, { backgroundColor: activeTheme.badgeBg }]}>
-                  <AppText variant="caption" color={activeTheme.primary} style={[styles.heroPillText, { color: activeTheme.primary }]}>
-                    {item.badge}
+                {/* Floating script accent on top right */}
+                <View style={styles.heroSloganWrap}>
+                  <AppText variant="caption" color="#475569" style={styles.heroSloganText}>
+                    {item.slogan}
                   </AppText>
                 </View>
 
-                <AppText variant="h1" color="#0F172A" style={styles.heroHeadline}>
-                  {item.heading1}{'\n'}
-                  <AppText variant="h1" color={activeTheme.primary} style={[styles.heroHeadlineOrange, { color: activeTheme.primary }]}>
-                    {item.heading2}
+                {/* Left Content Overlay with organic curved mask */}
+                <View style={styles.heroContentOverlay}>
+                  <View style={[styles.heroPillBadge, { backgroundColor: activeTheme.badgeBg }]}>
+                    <AppText variant="caption" color={activeTheme.primary} style={[styles.heroPillText, { color: activeTheme.primary }]}>
+                      {item.badge}
+                    </AppText>
+                  </View>
+
+                  <AppText variant="h1" color="#0F172A" style={styles.heroHeadline}>
+                    {item.heading1}{'\n'}
+                    <AppText variant="h1" color={activeTheme.primary} style={[styles.heroHeadlineOrange, { color: activeTheme.primary }]}>
+                      {item.heading2}
+                    </AppText>
                   </AppText>
-                </AppText>
 
-                <AppText variant="caption" color="#64748B" style={styles.heroSubtitle}>
-                  {item.subtitle}
-                </AppText>
-
-                <Pressable
-                  style={[styles.exploreBtn, { backgroundColor: activeTheme.primary }]}
-                  onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}
-                  accessibilityRole="button"
-                  accessibilityLabel="Explore Properties">
-                  <AppText variant="label" color="#FFFFFF" style={styles.exploreBtnText}>
-                    Explore Properties
+                  <AppText variant="caption" color="#64748B" style={styles.heroSubtitle}>
+                    {item.subtitle}
                   </AppText>
-                  <Icon name="arrowRight" size={14} color="#FFFFFF" />
-                </Pressable>
 
-                {/* Pagination Dots indicator */}
-                <View style={styles.heroDotsRow}>
-                  {BANNER_SLIDES.map((_, i) => (
-                    <View
-                      key={`dot-${i}`}
-                      style={[
-                        styles.heroDot,
-                        i === activeSlideIdx && styles.heroDotActive,
-                      ]}
-                    />
-                  ))}
+                  <Pressable
+                    style={[styles.exploreBtn, { backgroundColor: activeTheme.primary }]}
+                    onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}
+                    accessibilityRole="button"
+                    accessibilityLabel="Explore Properties">
+                    <AppText variant="label" color="#FFFFFF" style={styles.exploreBtnText}>
+                      Explore Properties
+                    </AppText>
+                    <Icon name="arrowRight" size={14} color="#FFFFFF" />
+                  </Pressable>
+
+                  {/* Pagination Dots indicator */}
+                  <View style={styles.heroDotsRow}>
+                    {BANNER_SLIDES.map((_, i) => (
+                      <View
+                        key={`dot-${i}`}
+                        style={[
+                          styles.heroDot,
+                          i === activeSlideIdx && styles.heroDotActive,
+                        ]}
+                      />
+                    ))}
+                  </View>
                 </View>
               </View>
-            </View>
-          )}
-        />
-      </Animated.View>
+            )}
+          />
+        </Animated.View>
 
-      {/* 4. Quick Category Channels (User side: Rent & Lease; Owner side: Rent, Lease, Post Property) */}
-      <Animated.View
-        style={[
-          styles.categorySection,
-          {
-            opacity: categoriesAnim,
-            transform: [
-              {
-                translateY: categoriesAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [25, 0],
-                }),
-              },
-            ],
-          },
-        ]}>
-        <View style={styles.categoryGrid}>
-          {/* Rent Card (Exact Lentown Architecture Card with Integrated Cutout House & Plus Button) */}
-          <Pressable
-            style={[styles.categoryCard, styles.rentCategoryCard]}
-            onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}
-            accessibilityRole="button"
-            accessibilityLabel={`Rent Category, ${stats.rentCount || 13} Properties`}>
-            <Image
-              source={{ uri: RENT_CARD_BASE64 }}
-              style={StyleSheet.absoluteFill}
-              resizeMode="cover"
-            />
-            {/* Top Text Info: Title & Location */}
-            <View style={styles.catHeaderCol}>
-              <AppText variant="h3" color="#FFFFFF" style={styles.catHeaderTitle}>
-                Rent
-              </AppText>
-              <View style={styles.catLocationRow}>
-                <Icon name="mapPin" size={11} color="#CBD5E1" />
-                <AppText variant="caption" color="#CBD5E1" style={styles.catLocationText}>
-                  {stats.rentCount || 13} Properties
-                </AppText>
-              </View>
-            </View>
-
-            {/* Floating Circular Plus Action Button at bottom-left */}
-            <View style={styles.catPlusCircleWhite}>
-              <Icon name="plus" size={14} color="#0F172A" strokeWidth={2.5} />
-            </View>
-          </Pressable>
-
-          {/* Lease Card (Exact Pullover Architecture Card with Integrated Chalet Villa & Dark Plus Button) */}
-          <Pressable
-            style={[styles.categoryCard, styles.leaseCategoryCard]}
-            onPress={() => nav.navigate('Tabs', { screen: 'LeaseTab' })}
-            accessibilityRole="button"
-            accessibilityLabel={`Lease Category, ${stats.leaseCount || 5} Properties`}>
-            <Image
-              source={{ uri: LEASE_CARD_BASE64 }}
-              style={StyleSheet.absoluteFill}
-              resizeMode="cover"
-            />
-            {/* Top Text Info: Title & Location */}
-            <View style={styles.catHeaderCol}>
-              <AppText variant="h3" color="#0F172A" style={styles.catHeaderTitle}>
-                Lease
-              </AppText>
-              <View style={styles.catLocationRow}>
-                <Icon name="mapPin" size={11} color="#64748B" />
-                <AppText variant="caption" color="#64748B" style={styles.catLocationText}>
-                  {stats.leaseCount || 5} Properties
-                </AppText>
-              </View>
-            </View>
-
-            {/* Floating Circular Plus Action Button at bottom-left */}
-            <View style={styles.catPlusCircleDark}>
-              <Icon name="plus" size={14} color="#FFFFFF" strokeWidth={2.5} />
-            </View>
-          </Pressable>
-
-          {/* Post Property (VISIBLE ONLY FOR OWNERS) */}
-          {isOwner ? (
+        {/* 4. Quick Category Channels (User side: Rent & Lease; Owner side: Rent, Lease, Post Property) */}
+        <Animated.View
+          style={[
+            styles.categorySection,
+            {
+              opacity: categoriesAnim,
+              transform: [
+                {
+                  translateY: categoriesAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [25, 0],
+                  }),
+                },
+              ],
+            },
+          ]}>
+          <View style={styles.categoryGrid}>
+            {/* Rent Card (Exact Lentown Architecture Card with Integrated Cutout House & Plus Button) */}
             <Pressable
-              style={[styles.categoryCard, styles.postPropertyCategoryCard]}
-              onPress={() => nav.navigate('RentalSubmit')}
+              style={[styles.categoryCard, styles.rentCategoryCard]}
+              onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}
               accessibilityRole="button"
-              accessibilityLabel="Post Property For Owners">
+              accessibilityLabel={`Rent Category, ${stats.rentCount || 13} Properties`}>
               <Image
-                source={{ uri: POST_PROPERTY_CARD_BASE64 }}
+                source={{ uri: RENT_CARD_BASE64 }}
                 style={StyleSheet.absoluteFill}
                 resizeMode="cover"
               />
+              {/* Top Text Info: Title & Location */}
               <View style={styles.catHeaderCol}>
                 <AppText variant="h3" color="#FFFFFF" style={styles.catHeaderTitle}>
-                  Post Property
+                  Rent
                 </AppText>
                 <View style={styles.catLocationRow}>
-                  <Icon name="plusCircle" size={11} color="#DDD6FE" />
-                  <AppText variant="caption" color="#DDD6FE" style={styles.catLocationText}>
-                    For Owners
+                  <Icon name="mapPin" size={11} color="#CBD5E1" />
+                  <AppText variant="caption" color="#CBD5E1" style={styles.catLocationText}>
+                    {stats.rentCount || 13} Properties
                   </AppText>
                 </View>
               </View>
-              <View style={[styles.catPlusCircleWhite, { backgroundColor: '#7C3AED' }]}>
+
+              {/* Floating Circular Plus Action Button at bottom-left */}
+              <View style={styles.catPlusCircleWhite}>
+                <Icon name="plus" size={14} color="#0F172A" strokeWidth={2.5} />
+              </View>
+            </Pressable>
+
+            {/* Lease Card (Exact Pullover Architecture Card with Integrated Chalet Villa & Dark Plus Button) */}
+            <Pressable
+              style={[styles.categoryCard, styles.leaseCategoryCard]}
+              onPress={() => nav.navigate('Tabs', { screen: 'LeaseTab' })}
+              accessibilityRole="button"
+              accessibilityLabel={`Lease Category, ${stats.leaseCount || 5} Properties`}>
+              <Image
+                source={{ uri: LEASE_CARD_BASE64 }}
+                style={StyleSheet.absoluteFill}
+                resizeMode="cover"
+              />
+              {/* Top Text Info: Title & Location */}
+              <View style={styles.catHeaderCol}>
+                <AppText variant="h3" color="#0F172A" style={styles.catHeaderTitle}>
+                  Lease
+                </AppText>
+                <View style={styles.catLocationRow}>
+                  <Icon name="mapPin" size={11} color="#64748B" />
+                  <AppText variant="caption" color="#64748B" style={styles.catLocationText}>
+                    {stats.leaseCount || 5} Properties
+                  </AppText>
+                </View>
+              </View>
+
+              {/* Floating Circular Plus Action Button at bottom-left */}
+              <View style={styles.catPlusCircleDark}>
                 <Icon name="plus" size={14} color="#FFFFFF" strokeWidth={2.5} />
               </View>
             </Pressable>
-          ) : null}
-        </View>
-      </Animated.View>
 
-      {/* 5. Featured Properties Section Header */}
-      <Animated.View
-        style={[
-          styles.sectionHeaderRow,
-          {
-            opacity: featuredAnim,
-            transform: [
-              {
-                translateY: featuredAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [20, 0],
-                }),
-              },
-            ],
-          },
-        ]}>
-        <View style={styles.sectionTitleWithOrangeBar}>
-          <View style={styles.orangeBar} />
-          <AppText variant="h2" color="#0F172A" style={styles.featuredSectionHeading}>
-            Featured Properties
-          </AppText>
-        </View>
-        <Pressable
-          onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}
-          accessibilityRole="button"
-          accessibilityLabel="View All Featured Properties"
-          style={styles.viewAllRow}>
-          <AppText variant="label" color={activeTheme.primary} style={[styles.viewAllText, { color: activeTheme.primary }]}>
-            View All
-          </AppText>
-          <Icon name="arrowRight" size={13} color={activeTheme.primary} />
-        </Pressable>
-      </Animated.View>
+            {/* Post Property (VISIBLE ONLY FOR OWNERS) */}
+            {isOwner ? (
+              <Pressable
+                style={[styles.categoryCard, styles.postPropertyCategoryCard]}
+                onPress={() => nav.navigate('RentalSubmit')}
+                accessibilityRole="button"
+                accessibilityLabel="Post Property For Owners">
+                <Image
+                  source={{ uri: POST_PROPERTY_CARD_BASE64 }}
+                  style={StyleSheet.absoluteFill}
+                  resizeMode="cover"
+                />
+                <View style={styles.catHeaderCol}>
+                  <AppText variant="h3" color="#FFFFFF" style={styles.catHeaderTitle}>
+                    Post Property
+                  </AppText>
+                  <View style={styles.catLocationRow}>
+                    <Icon name="plusCircle" size={11} color="#DDD6FE" />
+                    <AppText variant="caption" color="#DDD6FE" style={styles.catLocationText}>
+                      For Owners
+                    </AppText>
+                  </View>
+                </View>
+                <View style={[styles.catPlusCircleWhite, { backgroundColor: '#7C3AED' }]}>
+                  <Icon name="plus" size={14} color="#FFFFFF" strokeWidth={2.5} />
+                </View>
+              </Pressable>
+            ) : null}
+          </View>
+        </Animated.View>
 
-      {/* 6. Featured Properties Horizontal Cards Showcase with Spring Entry */}
-      {loadingRentals && !rentals ? (
-        <View style={styles.carouselLoading}>
-          <LoadingView label="Loading featured properties..." />
-        </View>
-      ) : rentalsError && (!rentals || rentals.length === 0) ? (
-        <View style={styles.errorContainer}>
-          <ErrorView error={rentalsError} onRetry={reloadRentals} />
-        </View>
-      ) : featuredRentals.length === 0 ? (
-        <View style={styles.emptyContainer}>
-          <EmptyView
-            title={isSearching ? 'No Matching Properties' : 'No Properties Found'}
-            message="No properties currently matching your search query."
-          />
-        </View>
-      ) : (
+        {/* 5. Featured Properties Section Header */}
         <Animated.View
-          style={{
-            opacity: featuredAnim,
-            transform: [
-              {
-                translateY: featuredAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [25, 0],
-                }),
-              },
-            ],
-          }}>
-          <FlatList
-            horizontal
-            data={featuredRentals}
-            keyExtractor={item => `featured-prop-${item.id}`}
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.featuredHorizontalScroll}
-            renderItem={({ item, index }) => {
-              const directImage =
-                (typeof item.primaryImageUrl === 'string' && item.primaryImageUrl) ||
-                (typeof item.imageUrl === 'string' && item.imageUrl) ||
-                (typeof (item as any).coverImageUrl === 'string' && (item as any).coverImageUrl);
+          style={[
+            styles.sectionHeaderRow,
+            {
+              opacity: featuredAnim,
+              transform: [
+                {
+                  translateY: featuredAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [20, 0],
+                  }),
+                },
+              ],
+            },
+          ]}>
+          <View style={styles.sectionTitleWithOrangeBar}>
+            <View style={styles.orangeBar} />
+            <AppText variant="h2" color="#0F172A" style={styles.featuredSectionHeading}>
+              Featured Properties
+            </AppText>
+          </View>
+          <Pressable
+            onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}
+            accessibilityRole="button"
+            accessibilityLabel="View All Featured Properties"
+            style={styles.viewAllRow}>
+            <AppText variant="label" color={activeTheme.primary} style={[styles.viewAllText, { color: activeTheme.primary }]}>
+              View All
+            </AppText>
+            <Icon name="arrowRight" size={13} color={activeTheme.primary} />
+          </Pressable>
+        </Animated.View>
 
-              const rawMedia = Array.isArray(item.media) && item.media.length > 0
-                ? item.media
-                : Array.isArray((item as any).mediaFiles) && (item as any).mediaFiles.length > 0
-                  ? (item as any).mediaFiles
-                  : [];
+        {/* 6. Featured Properties Horizontal Cards Showcase with Spring Entry */}
+        {loadingRentals && !rentals ? (
+          <View style={styles.carouselLoading}>
+            <LoadingView label="Loading featured properties..." />
+          </View>
+        ) : rentalsError && (!rentals || rentals.length === 0) ? (
+          <View style={styles.errorContainer}>
+            <ErrorView error={rentalsError} onRetry={reloadRentals} />
+          </View>
+        ) : featuredRentals.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <EmptyView
+              title={isSearching ? 'No Matching Properties' : 'No Properties Found'}
+              message="No properties currently matching your search query."
+            />
+          </View>
+        ) : (
+          <Animated.View
+            style={{
+              opacity: featuredAnim,
+              transform: [
+                {
+                  translateY: featuredAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [25, 0],
+                  }),
+                },
+              ],
+            }}>
+            <FlatList
+              horizontal
+              data={featuredRentals}
+              keyExtractor={item => `featured-prop-${item.id}`}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.featuredHorizontalScroll}
+              renderItem={({ item, index }) => {
+                const directImage =
+                  (typeof item.primaryImageUrl === 'string' && item.primaryImageUrl) ||
+                  (typeof item.imageUrl === 'string' && item.imageUrl) ||
+                  (typeof (item as any).coverImageUrl === 'string' && (item as any).coverImageUrl);
 
-              const coverMedia = getCoverImageMedia(rawMedia);
-              const resolvedFromMedia = rentMediaUrl(
-                coverMedia?.fileUrl ||
+                const rawMedia = Array.isArray(item.media) && item.media.length > 0
+                  ? item.media
+                  : Array.isArray((item as any).mediaFiles) && (item as any).mediaFiles.length > 0
+                    ? (item as any).mediaFiles
+                    : [];
+
+                const coverMedia = getCoverImageMedia(rawMedia);
+                const resolvedFromMedia = rentMediaUrl(
+                  coverMedia?.fileUrl ||
                   coverMedia?.mediaUrl ||
                   coverMedia?.url ||
                   coverMedia?.path ||
                   coverMedia?.filePath,
-              );
+                );
 
-              const mediaUrl = directImage ? rentMediaUrl(directImage) : resolvedFromMedia;
+                const mediaUrl = directImage ? rentMediaUrl(directImage) : resolvedFromMedia;
 
-              const imgUrl = mediaUrl || '';
-              const isLease = (item.listingType || item.rentLeaseType)?.toUpperCase() === 'LEASE';
-              const price = (isLease ? item.leaseAmount : item.monthlyRent) || (index === 0 ? 65000 : 45000);
-              const priceText = formatCurrency(price);
-              const locationText = [item.area, item.city].filter(Boolean).join(', ') || (index === 0 ? 'OMR, Chennai' : 'Anna Nagar, Chennai');
-              const title = item.aboutProperty || (index === 0 ? 'Luxury Villa' : 'Premium Apartment');
-              const bhk = item.bedroomType || `${index === 0 ? 4 : 3} BHK`;
-              const baths = item.bathrooms ? `${item.bathrooms} Bath` : `${index === 0 ? 4 : 3} Bath`;
-              const sqft = item.builtUpArea ? `${item.builtUpArea} sqft` : `${index === 0 ? '3,500' : '2,200'} sqft`;
+                const imgUrl = mediaUrl || '';
+                const isLease = (item.listingType || item.rentLeaseType)?.toUpperCase() === 'LEASE';
+                const price = (isLease ? item.leaseAmount : item.monthlyRent) || (index === 0 ? 65000 : 45000);
+                const priceText = formatCurrency(price);
+                const locationText = [item.area, item.city].filter(Boolean).join(', ') || (index === 0 ? 'OMR, Chennai' : 'Anna Nagar, Chennai');
+                const title = item.aboutProperty || (index === 0 ? 'Luxury Villa' : 'Premium Apartment');
+                const bhk = item.bedroomType || `${index === 0 ? 4 : 3} BHK`;
+                const baths = item.bathrooms ? `${item.bathrooms} Bath` : `${index === 0 ? 4 : 3} Bath`;
+                const sqft = item.builtUpArea ? `${item.builtUpArea} sqft` : `${index === 0 ? '3,500' : '2,200'} sqft`;
 
-              return (
-                <Card
-                  style={styles.featuredPropertyCard}
-                  onPress={() =>
-                    nav.navigate('RentDetail', {
-                      id: item.id,
-                      listingType: (item.listingType as RentListingType) || (isLease ? 'LEASE' : 'RENT'),
-                      initialImageUrl: imgUrl || undefined,
-                    })
-                  }
-                  accessibilityLabel={`${title}, ${priceText} per month in ${locationText}`}>
-                  {/* Image Container with Badges */}
-                  <View style={styles.cardImageContainer}>
-                    <RemoteImage
-                      uri={imgUrl}
-                      fallbackText="No photo uploaded"
-                      showLoadingText={false}
-                      style={styles.cardImage}
-                      aspectRatio={16 / 10}
-                    />
-                    
-                    {/* Category Pill: For Rent (orange) or For Lease (blue) */}
-                    <View style={[styles.badgePill, isLease ? styles.badgePillLease : styles.badgePillRent]}>
-                      <AppText
-                        variant="caption"
-                        color={isLease ? '#0284C7' : '#730000'}
-                        style={styles.badgePillText}>
-                        {isLease ? 'For Lease' : 'For Rent'}
-                      </AppText>
+                return (
+                  <Card
+                    style={styles.featuredPropertyCard}
+                    onPress={() =>
+                      nav.navigate('RentDetail', {
+                        id: item.id,
+                        listingType: (item.listingType as RentListingType) || (isLease ? 'LEASE' : 'RENT'),
+                        initialImageUrl: imgUrl || undefined,
+                      })
+                    }
+                    accessibilityLabel={`${title}, ${priceText} per month in ${locationText}`}>
+                    {/* Image Container with Badges */}
+                    <View style={styles.cardImageContainer}>
+                      <RemoteImage
+                        uri={imgUrl}
+                        fallbackText="No photo uploaded"
+                        showLoadingText={false}
+                        style={styles.cardImage}
+                        aspectRatio={16 / 10}
+                      />
+
+                      {/* Category Pill: For Rent (orange) or For Lease (blue) */}
+                      <View style={[styles.badgePill, isLease ? styles.badgePillLease : styles.badgePillRent]}>
+                        <AppText
+                          variant="caption"
+                          color={isLease ? '#0284C7' : '#730000'}
+                          style={styles.badgePillText}>
+                          {isLease ? 'For Lease' : 'For Rent'}
+                        </AppText>
+                      </View>
+
+                      {/* Animated Watchlist Heart Button */}
+                      <View style={styles.heartBtnWrapper}>
+                        <WatchlistHeartButton
+                          item={{
+                            id: item.id,
+                            listingType: isLease ? 'LEASE' : 'RENT',
+                            title,
+                            price,
+                            location: locationText,
+                            imageUrl: imgUrl,
+                            addedAt: new Date().toISOString(),
+                          }}
+                          size={34}
+                          iconSize={16}
+                        />
+                      </View>
                     </View>
 
-                    {/* Animated Watchlist Heart Button */}
-                    <View style={styles.heartBtnWrapper}>
-                      <WatchlistHeartButton
-                        item={{
-                          id: item.id,
-                          listingType: isLease ? 'LEASE' : 'RENT',
-                          title,
-                          price,
-                          location: locationText,
-                          imageUrl: imgUrl,
-                          addedAt: new Date().toISOString(),
-                        }}
-                        size={34}
-                        iconSize={16}
+                    {/* Card Information */}
+                    <View style={styles.cardContent}>
+                      {/* Title & Arrow Row */}
+                      <View style={styles.cardTitleRow}>
+                        <AppText variant="h3" color="#0F172A" style={styles.cardTitle} numberOfLines={1}>
+                          {title}
+                        </AppText>
+                        <View style={styles.cardArrowCircle}>
+                          <Icon name="arrowRight" size={13} color={activeTheme.primary} />
+                        </View>
+                      </View>
+
+                      {/* Location Row */}
+                      <View style={styles.cardLocRow}>
+                        <Icon name="mapPin" size={13} color="#94A3B8" />
+                        <AppText variant="caption" color="#64748B" style={styles.cardLocText} numberOfLines={1}>
+                          {locationText}
+                        </AppText>
+                      </View>
+
+                      {/* Price Row */}
+                      <View style={styles.cardPriceRow}>
+                        <AppText variant="h2" color={activeTheme.primary} style={[styles.cardPriceValue, { color: activeTheme.primary }]}>
+                          {priceText}
+                        </AppText>
+                        <AppText variant="caption" color="#64748B" style={styles.cardPriceUnit}>
+                          {isLease ? ' / lease' : ' / month'}
+                        </AppText>
+                      </View>
+
+                      <View style={styles.cardDivider} />
+
+                      {/* Specs Row: BHK | Bath | Sqft */}
+                      <View style={styles.cardSpecsRow}>
+                        <View style={styles.specItem}>
+                          <Icon name="bed" size={13} color="#64748B" />
+                          <AppText variant="caption" color="#64748B" style={styles.specText}>
+                            {bhk}
+                          </AppText>
+                        </View>
+                        <View style={styles.specItem}>
+                          <Icon name="bath" size={13} color="#64748B" />
+                          <AppText variant="caption" color="#64748B" style={styles.specText}>
+                            {baths}
+                          </AppText>
+                        </View>
+                        <View style={styles.specItem}>
+                          <Icon name="maximize" size={13} color="#64748B" />
+                          <AppText variant="caption" color="#64748B" style={styles.specText}>
+                            {sqft}
+                          </AppText>
+                        </View>
+                      </View>
+
+                      {/* Owner Contact (Free unlocks for first 5) */}
+                      <OwnerContactCard
+                        propertyId={item.id}
+                        propertyType={isLease ? 'LEASE' : 'RENT'}
+                        propertyTitle={title}
+                        propertyLocation={locationText}
+                        propertyPrice={price}
+                        propertyCategory={item.propertyType || item.bedroomType}
+                        compact
                       />
                     </View>
-                  </View>
+                  </Card>
+                );
+              }}
+            />
+          </Animated.View>
+        )}
 
-                  {/* Card Information */}
-                  <View style={styles.cardContent}>
-                    {/* Title & Arrow Row */}
-                    <View style={styles.cardTitleRow}>
-                      <AppText variant="h3" color="#0F172A" style={styles.cardTitle} numberOfLines={1}>
-                        {title}
-                      </AppText>
-                      <View style={styles.cardArrowCircle}>
-                        <Icon name="arrowRight" size={13} color={activeTheme.primary} />
-                      </View>
-                    </View>
-
-                    {/* Location Row */}
-                    <View style={styles.cardLocRow}>
-                      <Icon name="mapPin" size={13} color="#94A3B8" />
-                      <AppText variant="caption" color="#64748B" style={styles.cardLocText} numberOfLines={1}>
-                        {locationText}
-                      </AppText>
-                    </View>
-
-                    {/* Price Row */}
-                    <View style={styles.cardPriceRow}>
-                      <AppText variant="h2" color={activeTheme.primary} style={[styles.cardPriceValue, { color: activeTheme.primary }]}>
-                        {priceText}
-                      </AppText>
-                      <AppText variant="caption" color="#64748B" style={styles.cardPriceUnit}>
-                        {isLease ? ' / lease' : ' / month'}
-                      </AppText>
-                    </View>
-
-                    <View style={styles.cardDivider} />
-
-                    {/* Specs Row: BHK | Bath | Sqft */}
-                    <View style={styles.cardSpecsRow}>
-                      <View style={styles.specItem}>
-                        <Icon name="bed" size={13} color="#64748B" />
-                        <AppText variant="caption" color="#64748B" style={styles.specText}>
-                          {bhk}
-                        </AppText>
-                      </View>
-                      <View style={styles.specItem}>
-                        <Icon name="bath" size={13} color="#64748B" />
-                        <AppText variant="caption" color="#64748B" style={styles.specText}>
-                          {baths}
-                        </AppText>
-                      </View>
-                      <View style={styles.specItem}>
-                        <Icon name="maximize" size={13} color="#64748B" />
-                        <AppText variant="caption" color="#64748B" style={styles.specText}>
-                          {sqft}
-                        </AppText>
-                      </View>
-                    </View>
-
-                    {/* Owner Contact (Free unlocks for first 5) */}
-                    <OwnerContactCard
-                      propertyId={item.id}
-                      propertyType={isLease ? 'LEASE' : 'RENT'}
-                      propertyTitle={title}
-                      propertyLocation={locationText}
-                      propertyPrice={price}
-                      propertyCategory={item.propertyType || item.bedroomType}
-                      compact
-                    />
-                  </View>
-                </Card>
-              );
-            }}
-          />
-        </Animated.View>
-      )}
-
-      {/* 7. Why Choose SIIPL? Trust Strip from Reference Design */}
-      <Animated.View
-        style={[
-          styles.whyChooseWrap,
-          {
-            opacity: whySIIPLAnim,
-            transform: [
-              {
-                translateY: whySIIPLAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [20, 0],
-                }),
-              },
-            ],
-          },
-        ]}>
-        <View style={styles.whyChooseCard}>
-          <View style={styles.whyChooseLeft}>
-            <AppText variant="label" color="#0F172A" style={styles.whyChooseTitle}>
-              Why Choose SIIPL?
-            </AppText>
-            <AppText variant="caption" color="#64748B" style={styles.whyChooseSubtitle}>
-              Your trusted partner in finding the right property, every time.
-            </AppText>
-          </View>
-
-          <View style={styles.whyChooseRightCols}>
-            <View style={styles.trustItem}>
-              <Icon name="shield" size={18} color="#0F172A" />
-              <AppText variant="caption" color="#0F172A" style={styles.trustLabel}>
-                Verified{'\n'}Listings
+        {/* 7. Why Choose SIIPL? Trust Strip from Reference Design */}
+        <Animated.View
+          style={[
+            styles.whyChooseWrap,
+            {
+              opacity: whySIIPLAnim,
+              transform: [
+                {
+                  translateY: whySIIPLAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [20, 0],
+                  }),
+                },
+              ],
+            },
+          ]}>
+          <View style={styles.whyChooseCard}>
+            <View style={styles.whyChooseLeft}>
+              <AppText variant="label" color="#0F172A" style={styles.whyChooseTitle}>
+                Why Choose SIIPL?
+              </AppText>
+              <AppText variant="caption" color="#64748B" style={styles.whyChooseSubtitle}>
+                Your trusted partner in finding the right property, every time.
               </AppText>
             </View>
 
-            <View style={styles.trustItem}>
-              <Icon name="handshake" size={18} color="#0F172A" />
-              <AppText variant="caption" color="#0F172A" style={styles.trustLabel}>
-                Trusted{'\n'}Partners
-              </AppText>
-            </View>
-
-            <View style={styles.trustItem}>
-              <Icon name="headphones" size={18} color="#0F172A" />
-              <AppText variant="caption" color="#0F172A" style={styles.trustLabel}>
-                Dedicated{'\n'}Support
-              </AppText>
-            </View>
-
-            <View style={styles.trustItem}>
-              <Icon name="leaf" size={18} color="#0F172A" />
-              <AppText variant="caption" color="#0F172A" style={styles.trustLabel}>
-                Better{'\n'}Living
-              </AppText>
-            </View>
-          </View>
-        </View>
-      </Animated.View>
-
-      {/* 8. Secondary Banner Card ("Real Estate, Real Opportunities") */}
-      <View style={styles.secondaryBannerWrap}>
-        <Card
-          style={styles.secondaryBannerCard}
-          onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}>
-          <View style={styles.secondaryBannerRow}>
-            <View style={styles.secondaryBannerLeft}>
-              <View style={styles.secondaryBannerTagRow}>
-                <Icon name="home" size={12} color={activeTheme.primary} />
-                <AppText variant="caption" color="#64748B" style={styles.secondaryTagText}>
-                  Real Estate, Real Opportunities
+            <View style={styles.whyChooseRightCols}>
+              <View style={styles.trustItem}>
+                <Icon name="shield" size={18} color="#0F172A" />
+                <AppText variant="caption" color="#0F172A" style={styles.trustLabel}>
+                  Verified{'\n'}Listings
                 </AppText>
               </View>
-              <AppText variant="label" color="#0F172A" style={styles.secondaryBannerTitle}>
-                Find Properties With Ease
-              </AppText>
-            </View>
-            <View style={styles.exploreMoreRow}>
-              <AppText variant="caption" color={activeTheme.primary} style={[styles.exploreMoreText, { color: activeTheme.primary }]}>
-                Explore More
-              </AppText>
-              <Icon name="arrowRight" size={12} color={activeTheme.primary} />
+
+              <View style={styles.trustItem}>
+                <Icon name="handshake" size={18} color="#0F172A" />
+                <AppText variant="caption" color="#0F172A" style={styles.trustLabel}>
+                  Trusted{'\n'}Partners
+                </AppText>
+              </View>
+
+              <View style={styles.trustItem}>
+                <Icon name="headphones" size={18} color="#0F172A" />
+                <AppText variant="caption" color="#0F172A" style={styles.trustLabel}>
+                  Dedicated{'\n'}Support
+                </AppText>
+              </View>
+
+              <View style={styles.trustItem}>
+                <Icon name="leaf" size={18} color="#0F172A" />
+                <AppText variant="caption" color="#0F172A" style={styles.trustLabel}>
+                  Better{'\n'}Living
+                </AppText>
+              </View>
             </View>
           </View>
-        </Card>
-      </View>
+        </Animated.View>
 
-      <View style={styles.footerSpacing} />
+        {/* 8. Secondary Banner Card ("Real Estate, Real Opportunities") */}
+        <View style={styles.secondaryBannerWrap}>
+          <Card
+            style={styles.secondaryBannerCard}
+            onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}>
+            <View style={styles.secondaryBannerRow}>
+              <View style={styles.secondaryBannerLeft}>
+                <View style={styles.secondaryBannerTagRow}>
+                  <Icon name="home" size={12} color={activeTheme.primary} />
+                  <AppText variant="caption" color="#64748B" style={styles.secondaryTagText}>
+                    Your next Address
+                  </AppText>
+                </View>
+                <AppText variant="label" color="#0F172A" style={styles.secondaryBannerTitle}>
+                  Find your Home
+                </AppText>
+              </View>
+              <View style={styles.exploreMoreRow}>
+                <AppText variant="caption" color={activeTheme.primary} style={[styles.exploreMoreText, { color: activeTheme.primary }]}>
+                  Explore More
+                </AppText>
+                <Icon name="arrowRight" size={12} color={activeTheme.primary} />
+              </View>
+            </View>
+          </Card>
+        </View>
+
+        <View style={styles.footerSpacing} />
       </Screen>
 
       {/* USER PROFILE DROPDOWN MODAL (Showing full name, email, role, and logout button) */}

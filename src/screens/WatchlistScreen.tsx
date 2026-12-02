@@ -19,7 +19,7 @@ import {
   RemoteImage,
   Screen,
 } from '../components';
-import { colors, spacing } from '../theme';
+import { colors, radius, spacing } from '../theme';
 import type { RentListingType } from '../types/api';
 import type { RootStackParamList } from '../types/navigation';
 import { formatCurrency } from '../utils/format';
@@ -49,7 +49,7 @@ export function WatchlistScreen() {
   // Filter state
   const [filterType, setFilterType] = useState<'ALL' | 'RENT' | 'LEASE'>('ALL');
   const [filterModalVisible, setFilterModalVisible] = useState(false);
-  const [moreOptionsItem, setMoreOptionsItem] = useState<WatchlistItem | null>(null);
+  const [confirmRemoveItem, setConfirmRemoveItem] = useState<WatchlistItem | null>(null);
 
   const displayedItems = items.filter(item => {
     if (filterType === 'ALL') return true;
@@ -58,52 +58,36 @@ export function WatchlistScreen() {
 
   return (
     <Screen scroll={false} padded={false}>
-      {/* Luxury Dark Header matching screenshot - compact and elegant */}
-      <View style={[styles.darkHeader, { paddingTop: Math.max(insets.top + 8, 28) }]}>
-        <View style={styles.headerGlowTopRight} pointerEvents="none" />
-        <View style={styles.headerGlowBottomLeft} pointerEvents="none" />
-
-        <View style={styles.headerTopRow}>
-          {/* Glowing Golden Heart Icon */}
-          <View style={styles.goldHeartBadgeOuter}>
-            <View style={styles.goldHeartBadgeInner}>
-              <Icon name="heart" size={18} color="#F3E5AB" fill="#F3E5AB" strokeWidth={0} />
-            </View>
-          </View>
-
-          {/* Title & dynamic count */}
+      {/* Header matching Lease & Rent pages */}
+      <View style={[styles.header, { paddingTop: Math.max(insets.top + spacing.xs, spacing.md) }]}>
+        <View style={styles.topRow}>
           <View style={styles.headerTitles}>
-            <AppText variant="h2" style={styles.headerTitleText}>
-              My <AppText variant="h2" style={styles.headerTitleGold}>Watchlist</AppText>
+            <View style={styles.brandRow}>
+              <View style={styles.brandDot} />
+              <AppText variant="caption" color={colors.primary} style={styles.brandSubtitle}>
+                SAVED PROPERTIES
+              </AppText>
+            </View>
+            <AppText variant="h2" color={colors.ink}>
+              My Watchlist
             </AppText>
-            <AppText variant="caption" style={styles.headerSubtitleText}>
+            <AppText variant="caption" color={colors.muted} style={styles.headerSubtitleText}>
               {displayedItems.length === 0
                 ? 'No saved properties'
                 : `${displayedItems.length} saved ${displayedItems.length === 1 ? 'property' : 'properties'}`}
             </AppText>
           </View>
 
-          {/* Glassmorphic Pill Filter Button */}
           <Pressable
             style={styles.filterButton}
             onPress={() => setFilterModalVisible(true)}
             accessibilityRole="button"
             accessibilityLabel="Filter watchlist">
-            <Icon name="sliders" size={13} color="#E2E8F0" strokeWidth={2.2} />
-            <AppText variant="label" style={styles.filterButtonText}>
+            <Icon name="sliders" size={13} color={colors.primary} strokeWidth={2.2} />
+            <AppText variant="label" color={colors.ink} style={styles.filterButtonText}>
               {filterType === 'ALL' ? 'Filter' : filterType}
             </AppText>
           </Pressable>
-        </View>
-
-        {/* Cursive Tagline with Heart */}
-        <View style={styles.taglineRow}>
-          <AppText style={styles.taglineText}>
-            Your dream properties, saved for later
-          </AppText>
-          <View style={styles.taglineHeart}>
-            <Icon name="heart" size={11} color="#C5A880" strokeWidth={1.5} />
-          </View>
         </View>
       </View>
 
@@ -168,16 +152,6 @@ export function WatchlistScreen() {
             const photoUri = rawImg ? resolveMediaUrl(rawImg) : '';
 
             // Clean dynamic amenities array (NO hardcoded fake tags)
-            const rawAmenities = Array.isArray(item.amenities)
-              ? item.amenities
-              : typeof item.amenities === 'string'
-              ? item.amenities
-                  .split(',')
-                  .map((s: string) => s.trim())
-                  .filter((s: string) => Boolean(s) && !s.startsWith('['))
-              : [];
-            const amenitiesList: string[] = rawAmenities.slice(0, 3);
-
             // Dynamic specs
             const hasBedrooms = Boolean(item.noOfBedrooms || item.bedroomType);
             const bedroomsLabel = item.bedroomType || (item.noOfBedrooms ? `${item.noOfBedrooms} BHK` : null);
@@ -215,7 +189,7 @@ export function WatchlistScreen() {
                     <Pressable
                       style={styles.heartButtonCircle}
                       hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                      onPress={() => handleRemove(item.id, item.listingType)}
+                      onPress={() => setConfirmRemoveItem(item)}
                       accessibilityRole="button"
                       accessibilityLabel="Remove from watchlist">
                       <Icon name="heart" size={15} color="#EF4444" fill="#EF4444" strokeWidth={0} />
@@ -275,79 +249,7 @@ export function WatchlistScreen() {
                       </View>
                     )}
 
-                    {/* Amenities Pill Row (Only displayed if property actually has amenities) */}
-                    {amenitiesList.length > 0 && (
-                      <View style={styles.amenitiesContainer}>
-                        {amenitiesList.map((amenity, idx) => {
-                          const lower = amenity.toLowerCase();
-                          let iconName: 'shield' | 'car' | 'waves' | 'check' = 'check';
-                          if (lower.includes('gate') || lower.includes('security') || lower.includes('community')) {
-                            iconName = 'shield';
-                          } else if (lower.includes('car') || lower.includes('park')) {
-                            iconName = 'car';
-                          } else if (lower.includes('pool') || lower.includes('swim') || lower.includes('water')) {
-                            iconName = 'waves';
-                          }
-
-                          return (
-                            <View key={`amenity-${idx}`} style={styles.amenityPill}>
-                              <Icon name={iconName} size={11} color="#475569" strokeWidth={2} />
-                              <AppText style={styles.amenityText} numberOfLines={1}>
-                                {amenity}
-                              </AppText>
-                            </View>
-                          );
-                        })}
-                      </View>
-                    )}
-
-                    {Boolean(item.status) && (
-                      <View style={styles.interestStatusContainer}>
-                        <View style={[
-                          styles.interestStatusBadge,
-                          item.status?.toUpperCase() === 'CONVERTED' ? styles.statusConverted :
-                          item.status?.toUpperCase() === 'REFOLLOWUP' ? styles.statusFollowup :
-                          item.status?.toUpperCase() === 'CLOSED' || item.status?.toUpperCase() === 'NOT_INTERESTED' ? styles.statusClosed :
-                          styles.statusOpen,
-                        ]}>
-                          <Icon
-                            name={
-                              item.status?.toUpperCase() === 'CONVERTED' ? 'check' :
-                              item.status?.toUpperCase() === 'REFOLLOWUP' ? 'clock' :
-                              item.status?.toUpperCase() === 'CLOSED' || item.status?.toUpperCase() === 'NOT_INTERESTED' ? 'alert' :
-                              'inbox'
-                            }
-                            size={11}
-                            color={
-                              item.status?.toUpperCase() === 'CONVERTED' ? '#166534' :
-                              item.status?.toUpperCase() === 'REFOLLOWUP' ? '#854D0E' :
-                              item.status?.toUpperCase() === 'CLOSED' || item.status?.toUpperCase() === 'NOT_INTERESTED' ? '#991B1B' :
-                              '#1E40AF'
-                            }
-                          />
-                          <AppText style={[
-                            styles.interestStatusText,
-                            item.status?.toUpperCase() === 'CONVERTED' ? { color: '#166534' } :
-                            item.status?.toUpperCase() === 'REFOLLOWUP' ? { color: '#854D0E' } :
-                            item.status?.toUpperCase() === 'CLOSED' || item.status?.toUpperCase() === 'NOT_INTERESTED' ? { color: '#991B1B' } :
-                            { color: '#1E40AF' },
-                          ]}>
-                            {item.status?.toUpperCase() === 'CONVERTED' ? 'Application In Progress' :
-                             item.status?.toUpperCase() === 'REFOLLOWUP' ? 'Follow-up Scheduled' :
-                             item.status?.toUpperCase() === 'CLOSED' ? 'Closed' :
-                             item.status?.toUpperCase() === 'NOT_INTERESTED' ? 'Archived' :
-                             'Interest Logged'}
-                          </AppText>
-                        </View>
-                        {Boolean(item.followupNote) && (
-                          <AppText style={styles.followupNoteText} numberOfLines={2}>
-                            "{item.followupNote}"
-                          </AppText>
-                        )}
-                      </View>
-                    )}
-
-                    {/* Bottom Action Row: [View Details →] | [...] */}
+                    {/* Bottom Action Row: [View Details →] | [X] */}
                     <View style={styles.actionsRow}>
                       <Pressable
                         style={({ pressed }) => [
@@ -366,13 +268,13 @@ export function WatchlistScreen() {
                         <Icon name="arrowRight" size={14} color="#FFFFFF" strokeWidth={2.2} />
                       </Pressable>
 
-                      {/* More Options Button */}
+                      {/* Remove from Watchlist Button */}
                       <Pressable
                         style={styles.iconCircleBtn}
-                        onPress={() => setMoreOptionsItem(item)}
+                        onPress={() => setConfirmRemoveItem(item)}
                         accessibilityRole="button"
-                        accessibilityLabel="More options">
-                        <Icon name="moreHorizontal" size={16} color="#1E293B" strokeWidth={2.5} />
+                        accessibilityLabel="Remove from Watchlist">
+                        <Icon name="x" size={16} color="#DC2626" strokeWidth={2.4} />
                       </Pressable>
                     </View>
                   </View>
@@ -425,52 +327,46 @@ export function WatchlistScreen() {
         </Pressable>
       </Modal>
 
-      {/* More Options Modal */}
+      {/* Remove from Watchlist Confirmation Modal */}
       <Modal
-        visible={!!moreOptionsItem}
+        visible={!!confirmRemoveItem}
         transparent
         animationType="fade"
-        onRequestClose={() => setMoreOptionsItem(null)}>
+        onRequestClose={() => setConfirmRemoveItem(null)}>
         <Pressable
           style={styles.modalBackdrop}
-          onPress={() => setMoreOptionsItem(null)}>
-          <View style={styles.modalCard}>
-            <AppText variant="h3" style={styles.modalTitle}>
-              Property Options
+          onPress={() => setConfirmRemoveItem(null)}>
+          <Pressable style={styles.modalCard} onPress={() => undefined}>
+            <View style={styles.confirmIconCircle}>
+              <Icon name="heart" size={22} color={colors.primary} strokeWidth={2} />
+            </View>
+            <AppText variant="h3" align="center" style={[styles.modalTitle, styles.confirmTitle]}>
+              Remove from Watchlist?
             </AppText>
-            {moreOptionsItem && (
-              <View style={styles.optionsList}>
-                <Pressable
-                  style={styles.optionRow}
-                  onPress={() => {
-                    const it = moreOptionsItem;
-                    setMoreOptionsItem(null);
-                    nav.navigate('RentDetail', {
-                      id: it.id,
-                      listingType: (it.listingType as RentListingType) || 'RENT',
-                    });
-                  }}>
-                  <Icon name="externalLink" size={17} color="#1E293B" />
-                  <AppText style={styles.optionRowText}>View Full Details</AppText>
-                </Pressable>
-
-                <Pressable
-                  style={[styles.optionRow, { borderTopWidth: 1, borderTopColor: '#F1F5F9', marginTop: 4 }]}
-                  onPress={async () => {
-                    const it = moreOptionsItem;
-                    setMoreOptionsItem(null);
-                    if (it) {
-                      await handleRemove(it.id, it.listingType);
-                    }
-                  }}>
-                  <Icon name="x" size={17} color="#DC2626" />
-                  <AppText style={[styles.optionRowText, { color: '#DC2626' }]}>
-                    Remove from Watchlist
-                  </AppText>
-                </Pressable>
-              </View>
-            )}
-          </View>
+            <AppText variant="body" align="center" color={colors.muted} style={styles.confirmMessage}>
+              {`Are you sure you want to remove ${confirmRemoveItem?.title || 'this property'} from your watchlist?`}
+            </AppText>
+            <View style={styles.confirmBtnRow}>
+              <Pressable
+                style={styles.confirmCancelBtn}
+                onPress={() => setConfirmRemoveItem(null)}
+                accessibilityRole="button">
+                <AppText style={styles.confirmCancelText}>Cancel</AppText>
+              </Pressable>
+              <Pressable
+                style={styles.confirmRemoveBtn}
+                onPress={async () => {
+                  const target = confirmRemoveItem;
+                  setConfirmRemoveItem(null);
+                  if (target) {
+                    await handleRemove(target.id, target.listingType);
+                  }
+                }}
+                accessibilityRole="button">
+                <AppText style={styles.confirmRemoveText}>Remove</AppText>
+              </Pressable>
+            </View>
+          </Pressable>
         </Pressable>
       </Modal>
     </Screen>
@@ -478,76 +374,44 @@ export function WatchlistScreen() {
 }
 
 const styles = StyleSheet.create({
-  /* Compact Header */
-  darkHeader: {
-    backgroundColor: '#0F1720',
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-    borderBottomLeftRadius: 22,
-    borderBottomRightRadius: 22,
-    position: 'relative',
-    overflow: 'hidden',
+  /* Header matching Lease & Rent pages */
+  header: {
+    backgroundColor: colors.white,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
   },
-  headerGlowTopRight: {
-    position: 'absolute',
-    top: -40,
-    right: -40,
-    width: 160,
-    height: 160,
-    borderRadius: 80,
-    backgroundColor: 'rgba(212, 175, 55, 0.08)',
-  },
-  headerGlowBottomLeft: {
-    position: 'absolute',
-    bottom: -60,
-    left: -40,
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: 'rgba(212, 175, 55, 0.05)',
-  },
-  headerTopRow: {
+  topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  goldHeartBadgeOuter: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(212, 175, 55, 0.18)',
-    borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.4)',
-    justifyContent: 'center',
+  brandRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
   },
-  goldHeartBadgeInner: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#231B15',
-    justifyContent: 'center',
-    alignItems: 'center',
+  brandDot: {
+    width: 6,
+    height: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+  },
+  brandSubtitle: {
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    fontSize: 10,
   },
   headerTitles: {
     flex: 1,
-    marginLeft: 12,
-  },
-  headerTitleText: {
-    fontSize: 19,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: -0.3,
-  },
-  headerTitleGold: {
-    color: '#D4AF37',
-    fontWeight: '800',
   },
   headerSubtitleText: {
-    fontSize: 12,
-    color: '#94A3B8',
-    marginTop: 1,
-    fontWeight: '500',
+    fontSize: 12.5,
+    lineHeight: 18,
+    marginTop: 2,
   },
   filterButton: {
     flexDirection: 'row',
@@ -555,31 +419,14 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderRadius: radius.pill,
+    backgroundColor: colors.softBg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
+    borderColor: colors.border,
   },
   filterButtonText: {
-    color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 12,
-  },
-  taglineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginTop: 12,
-    paddingLeft: 2,
-  },
-  taglineText: {
-    fontStyle: 'italic',
-    color: '#CBD5E1',
-    fontSize: 13,
-    letterSpacing: 0.2,
-  },
-  taglineHeart: {
-    transform: [{ translateY: 1 }],
   },
 
   /* Empty state */
@@ -922,5 +769,59 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#1E293B',
+  },
+  confirmIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: '#F5D0D0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    marginBottom: 12,
+  },
+  confirmTitle: {
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  confirmMessage: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  confirmBtnRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  confirmCancelBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmCancelText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.ink,
+  },
+  confirmRemoveBtn: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmRemoveText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });
