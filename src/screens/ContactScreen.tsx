@@ -234,7 +234,7 @@ export function ContactScreen() {
                 onPress={() =>
                   openUrl(
                     mapsUrl(
-                      'Santhosh Infinity Infra Pvt Ltd, 2JJP+W2, NO. 320, 3rd floor, 9th main, Hennur Bagalur Main Rd, next to Indian, HRBR Layout, Bengaluru, Karnataka 560043',
+                      'InfoNest, 2JJP+W2, NO. 320, 3rd floor, 9th main, Hennur Bagalur Main Rd, next to Indian, HRBR Layout, Bengaluru, Karnataka 560043',
                     ),
                   )
                 }

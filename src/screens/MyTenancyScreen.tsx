@@ -368,7 +368,7 @@ function buildRazorpayCheckoutHtml(
         key: ${safeJson(order.keyId)},
         amount: ${Math.round(Number(order.amount || 0))},
         currency: ${safeJson(order.currency || 'INR')},
-        name: "Santhosh Infinity Infra",
+        name: "InfoNest",
         description: ${safeJson(description)},
         order_id: ${safeJson(order.orderId)},
         prefill: {

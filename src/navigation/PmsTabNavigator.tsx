@@ -59,9 +59,9 @@ import type { DashboardRecords } from '../api/pmsDashboard';
 import {
   canAccessAdminScreen,
   formatPmsRoleLabel,
+  getVisibleNavGroups,
   hasPmsRole,
   isAdminOrPmsAdminRole,
-  isComplianceOfficerRole,
   isStrictAdminRole,
   normalizeUserRole,
 } from '../utils/pmsAccess';
@@ -242,89 +242,8 @@ function AdminMoreTab() {
     }
   };
 
-  const lifecycleLinks: {
-    title: string;
-    subtitle: string;
-    screen: keyof RootStackParamList;
-    icon: React.ComponentProps<typeof Icon>['name'];
-  }[] = [
-    {
-      title: 'Tenant Applications',
-      subtitle: 'Review, approve, or reject applications',
-      screen: 'AdminApplications',
-      icon: 'fileText',
-    },
-    {
-      title: 'Tenant Onboarding',
-      subtitle: 'Active tenant lifecycle & moves',
-      screen: 'AdminTenants',
-      icon: 'layers',
-    },
-    {
-      title: 'KYC Verifications',
-      subtitle: 'Document & identity checks',
-      screen: 'AdminKyc',
-      icon: 'shield',
-    },
-    {
-      title: 'Lease Agreements',
-      subtitle: 'Digital lease contracts',
-      screen: 'AdminAgreements',
-      icon: 'fileText',
-    },
-    {
-      title: 'Rent & Payments',
-      subtitle: 'Invoices, dues & collections',
-      screen: 'AdminPayments',
-      icon: 'creditCard',
-    },
-    {
-      title: 'Move-In Verification',
-      subtitle: 'Handover & move-in checklists',
-      screen: 'AdminMoveIn',
-      icon: 'key',
-    },
-  ];
-
-  const managementLinks: {
-    title: string;
-    subtitle: string;
-    screen: keyof RootStackParamList;
-    icon: React.ComponentProps<typeof Icon>['name'];
-  }[] = [
-    {
-      title: 'Staff Management',
-      subtitle: 'Staff accounts and access permissions',
-      screen: 'AdminStaff',
-      icon: 'users',
-    },
-    {
-      title: 'Visits',
-      subtitle: 'Upcoming and recent property visits',
-      screen: 'AdminVisits',
-      icon: 'calendar',
-    },
-    {
-      title: 'Customer Viewing Tracker',
-      subtitle: 'Review customer viewing, search, and visit activity',
-      screen: 'AdminCustomerViewingTracker',
-      icon: 'eye',
-    },
-    {
-      title: 'Property Review Tracker',
-      subtitle: 'Verify RENT/LEASE details, media, and publication',
-      screen: 'AdminPropertyReviewTracker',
-      icon: 'shield',
-    },
-  ];
-
   const currentRole = normalizeUserRole(profile ?? sessionStore.getUser());
-  const visibleLifecycleLinks = lifecycleLinks.filter(link =>
-    canAccessAdminScreen(currentRole, link.screen),
-  );
-  const visibleManagementLinks = managementLinks.filter(link =>
-    canAccessAdminScreen(currentRole, link.screen),
-  );
+  const visibleNavGroups = getVisibleNavGroups(currentRole);
 
   const initial = (profileName || profile?.name || 'A')
     .trim()
@@ -545,25 +464,25 @@ function AdminMoreTab() {
         </Card>
       )}
 
-      {/* Tenancy Lifecycle Section */}
-      {visibleLifecycleLinks.length > 0 ? (
-        <>
+      {/* Role-Filtered Navigation Groups */}
+      {visibleNavGroups.map(group => (
+        <React.Fragment key={group.id}>
           <View style={styles.sectionHeaderWrap}>
             <AppText
               variant="label"
               color={pmsAdminColors.primary}
               style={styles.sectionCategoryTitle}
             >
-              TENANCY LIFECYCLE
+              {group.title}
             </AppText>
           </View>
           <View style={styles.menuGroupCard}>
-            {visibleLifecycleLinks.map((link, idx) => (
+            {group.items.map((link, idx) => (
               <Pressable
-                key={link.title}
+                key={link.id}
                 style={({ pressed }) => [
                   styles.menuGroupRow,
-                  idx < visibleLifecycleLinks.length - 1 && styles.menuGroupRowBorder,
+                  idx < group.items.length - 1 && styles.menuGroupRowBorder,
                   pressed && { backgroundColor: '#F8FAFC' },
                 ]}
                 onPress={() => navigation.navigate(link.screen as never)}
@@ -571,51 +490,41 @@ function AdminMoreTab() {
                 accessibilityLabel={`Open ${link.title}`}
               >
                 <View style={styles.linkIconCircle}>
-                  <Icon name={link.icon} size={18} color={pmsAdminColors.primary} />
+                  <Icon
+                    name={link.icon as React.ComponentProps<typeof Icon>['name']}
+                    size={18}
+                    color={pmsAdminColors.primary}
+                  />
                 </View>
                 <ViewCopy title={link.title} subtitle={link.subtitle} />
                 <Icon name="chevronRight" size={16} color="#94A3B8" />
               </Pressable>
             ))}
           </View>
-        </>
-      ) : null}
+        </React.Fragment>
+      ))}
 
-      {/* Management & Portfolio Section */}
-      {visibleManagementLinks.length > 0 ? (
-        <>
-          <View style={styles.sectionHeaderWrap}>
-            <AppText
-              variant="label"
-              color={pmsAdminColors.primary}
-              style={styles.sectionCategoryTitle}
-            >
-              MANAGEMENT &amp; PORTFOLIO
-            </AppText>
+      {/* Settings — Pinned at Bottom Outside All Sections (Visible to Everyone) */}
+      <View style={[styles.menuGroupCard, { marginTop: spacing.md }]}>
+        <Pressable
+          style={({ pressed }) => [
+            styles.menuGroupRow,
+            pressed && { backgroundColor: '#F8FAFC' },
+          ]}
+          onPress={() => setShowEditProfile(v => !v)}
+          accessibilityRole="button"
+          accessibilityLabel="Open Settings"
+        >
+          <View style={styles.linkIconCircle}>
+            <Icon name="settings" size={18} color={pmsAdminColors.primary} />
           </View>
-          <View style={styles.menuGroupCard}>
-            {visibleManagementLinks.map((link, idx) => (
-              <Pressable
-                key={link.title}
-                style={({ pressed }) => [
-                  styles.menuGroupRow,
-                  idx < visibleManagementLinks.length - 1 && styles.menuGroupRowBorder,
-                  pressed && { backgroundColor: '#F8FAFC' },
-                ]}
-                onPress={() => navigation.navigate(link.screen as never)}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${link.title}`}
-              >
-                <View style={styles.linkIconCircle}>
-                  <Icon name={link.icon} size={18} color={pmsAdminColors.primary} />
-                </View>
-                <ViewCopy title={link.title} subtitle={link.subtitle} />
-                <Icon name="chevronRight" size={16} color="#94A3B8" />
-              </Pressable>
-            ))}
-          </View>
-        </>
-      ) : null}
+          <ViewCopy
+            title="Settings"
+            subtitle="Profile details & account preferences"
+          />
+          <Icon name="chevronRight" size={16} color="#94A3B8" />
+        </Pressable>
+      </View>
 
       {/* Sign Out Card */}
       <Card
@@ -992,26 +901,7 @@ function StaffProfileTab() {
       </Screen>
     );
   }
-  const staffLinkCandidates: {
-    label: string;
-    screen: keyof RootStackParamList;
-  }[] = [
-    { label: 'Tenant applications', screen: 'AdminApplications' },
-    { label: 'Tenant onboarding', screen: 'AdminTenants' },
-    { label: 'Tenant invitations', screen: 'AdminInvitations' },
-    { label: 'Tenant KYC', screen: 'AdminKyc' },
-    {
-      label: isComplianceOfficerRole(role) ? 'Compliance agreements (Read-only)' : 'Tenant agreements',
-      screen: 'AdminAgreements',
-    },
-    { label: 'Tenant payments', screen: 'AdminPayments' },
-    { label: 'Tenant move-in', screen: 'AdminMoveIn' },
-    { label: 'Property review tracker', screen: 'AdminPropertyReviewTracker' },
-    { label: 'Rent & Lease enquiries', screen: 'AdminEnquiries' },
-    { label: 'Staff management', screen: 'AdminStaff' },
-  ];
-  const staffLinks = staffLinkCandidates.filter(item => canAccessAdminScreen(role, item.screen));
-
+  const visibleGroups = getVisibleNavGroups(role);
   return (
     <Screen
       contentContainerStyle={{
@@ -1030,14 +920,41 @@ function StaffProfileTab() {
           {formatPmsRoleLabel(role)}
         </AppText>
       </Card>
-      {staffLinks.map(item => (
-        <Button
-          key={item.screen}
-          label={item.label}
-          variant="outline"
-          onPress={() => navigation.navigate(item.screen as never)}
-        />
+      {visibleGroups.map(group => (
+        <React.Fragment key={group.id}>
+          <View style={styles.sectionHeaderWrap}>
+            <AppText
+              variant="label"
+              color={pmsAdminColors.primary}
+              style={styles.sectionCategoryTitle}
+            >
+              {group.title}
+            </AppText>
+          </View>
+          {group.items.map(item => (
+            <Button
+              key={item.id}
+              label={item.title}
+              variant="outline"
+              onPress={() => navigation.navigate(item.screen as never)}
+            />
+          ))}
+        </React.Fragment>
       ))}
+      <View style={styles.sectionHeaderWrap}>
+        <AppText
+          variant="label"
+          color={pmsAdminColors.primary}
+          style={styles.sectionCategoryTitle}
+        >
+          SETTINGS
+        </AppText>
+      </View>
+      <Button
+        label="Settings"
+        variant="outline"
+        onPress={() => navigation.navigate('Notifications')}
+      />
       <Card
         style={styles.logoutCard}
         onPress={logout}
@@ -1182,7 +1099,7 @@ function StaffTabs() {
   const initialRouteName: keyof PmsStaffTabParamList = isCompliance
     ? 'StaffReviewTrackerTab'
     : isFieldOfficer
-      ? 'StaffApplicationsTab'
+      ? 'StaffPropertiesTab'
       : 'StaffHomeTab';
 
   return (
@@ -1230,6 +1147,11 @@ function StaffTabs() {
             options={{ title: 'Reviews', tabBarIcon: tabIcon('shield') }}
           />
           <StaffTab.Screen
+            name="StaffPropertiesTab"
+            component={StaffPropertiesTab}
+            options={{ title: 'Properties', tabBarIcon: tabIcon('building') }}
+          />
+          <StaffTab.Screen
             name="StaffAgreementsTab"
             component={StaffAgreementsTab}
             options={{ title: 'Agreements', tabBarIcon: tabIcon('fileText') }}
@@ -1237,34 +1159,25 @@ function StaffTabs() {
           <StaffTab.Screen
             name="StaffProfileTab"
             component={StaffProfileTab}
-            options={{ title: 'Profile', tabBarIcon: tabIcon('user') }}
+            options={{ title: 'Settings', tabBarIcon: tabIcon('settings') }}
           />
         </>
       ) : isFieldOfficer ? (
         <>
           <StaffTab.Screen
-            name="StaffApplicationsTab"
-            component={StaffApplicationsTab}
-            options={{ title: 'Applications', tabBarIcon: tabIcon('fileText') }}
-          />
-          <StaffTab.Screen
-            name="StaffTenantsTab"
-            component={StaffTenantsTab}
-            options={{ title: 'Onboarding', tabBarIcon: tabIcon('layers') }}
-          />
-          <StaffTab.Screen
-            name="StaffVisitsTab"
-            component={StaffVisitsTab}
-            options={{
-              title: 'Visits',
-              tabBarIcon: tabIcon('calendar'),
-              tabBarBadge: pendingVisitsCount > 0 ? pendingVisitsCount : undefined,
-            }}
-          />
-          <StaffTab.Screen
             name="StaffPropertiesTab"
             component={StaffPropertiesTab}
             options={{ title: 'Properties', tabBarIcon: tabIcon('building') }}
+          />
+          <StaffTab.Screen
+            name="StaffReviewTrackerTab"
+            component={AdminPropertyReviewTrackerScreen}
+            options={{ title: 'Reviews', tabBarIcon: tabIcon('shield') }}
+          />
+          <StaffTab.Screen
+            name="StaffAgreementsTab"
+            component={StaffAgreementsTab}
+            options={{ title: 'Agreements', tabBarIcon: tabIcon('fileText') }}
           />
           <StaffTab.Screen
             name="StaffProfileTab"

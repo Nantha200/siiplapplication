@@ -142,7 +142,7 @@ export function RentalSubmitScreen() {
           PermissionsAndroid.PERMISSIONS.CAMERA,
           {
             title: 'Camera Permission',
-            message: 'Santhosh Infinity Infra needs access to your camera to take property photos.',
+            message: 'InfoNest needs access to your camera to take property photos.',
             buttonNeutral: 'Ask Me Later',
             buttonNegative: 'Cancel',
             buttonPositive: 'OK',

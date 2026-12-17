@@ -743,20 +743,23 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
     screen: string;
     navigateRoot?: boolean;
   }> = [
-    ...(canViewFollowups
+    ...(canViewFollowups && canAccessAdminScreen(role, 'AdminInterests')
       ? [{ label: 'My Follow-ups', icon: 'clock' as const, screen: 'StaffFollowupsTab' }]
       : []),
-    ...(canViewVisitsWidget
+    ...(canViewVisitsWidget && canAccessAdminScreen(role, 'AdminVisits')
       ? [{ label: 'Visits', icon: 'calendar' as const, screen: 'StaffVisitsTab' }]
       : []),
     { label: 'Properties', icon: 'building' as const, screen: 'StaffPropertiesTab' },
-    ...(isAgent && canAccessAdminScreen(role, 'AdminEnquiries')
+    ...(canAccessAdminScreen(role, 'AdminEnquiries')
       ? [{ label: 'Enquiries', icon: 'mail' as const, screen: 'StaffEnquiriesTab' }]
       : []),
-    ...(isAgent && canAccessAdminScreen(role, 'AdminStaff')
+    ...(canAccessAdminScreen(role, 'AdminStaff')
       ? [{ label: 'Staff', icon: 'users' as const, screen: 'AdminStaff', navigateRoot: true }]
       : []),
-    { label: 'Profile', icon: 'user' as const, screen: 'StaffProfileTab' },
+    ...(canAccessAdminScreen(role, 'AdminAgreements')
+      ? [{ label: 'Agreements', icon: 'fileText' as const, screen: 'AdminAgreements', navigateRoot: true }]
+      : []),
+    { label: 'Settings', icon: 'settings' as const, screen: 'StaffProfileTab' },
   ];
 
   const quickActions: Array<{

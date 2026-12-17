@@ -121,7 +121,7 @@ export function RootNavigator() {
             name={name}
             component={SCREENS[name].component}
             options={({ route }) => ({
-              headerShown: name !== 'Onboarding',
+              headerShown: name !== 'Onboarding' && name !== 'Legal',
               title: SCREENS[name].headerTitle?.(route.params) ?? SCREENS[name].title,
             })}
           />

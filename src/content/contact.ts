@@ -11,13 +11,13 @@ export const CONTACT = {
   "headOffice": {
     "label": "Head Office",
     "city": "Bengaluru",
-    "address": "Santhosh Infinity Infra Pvt Ltd, 2JJP+W2, NO. 320, 3rd floor, 9th main, Hennur Bagalur Main Rd, next to Indian, HRBR Layout, Bengaluru, Karnataka 560043.",
+    "address": "InfoNest, 2JJP+W2, NO. 320, 3rd floor, 9th main, Hennur Bagalur Main Rd, next to Indian, HRBR Layout, Bengaluru, Karnataka 560043.",
     "mapQuery": "Santhosh+Infinity+Infra+Pvt+Ltd+2JJP+W2+NO.+320+3rd+floor+9th+main+Hennur+Bagalur+Main+Rd+next+to+Indian+HRBR+Layout+Bengaluru+Karnataka+560043"
   },
   "branchOffice": {
     "label": "Branch Office",
     "city": "Coimbatore",
-    "address": "Santhosh Infinity Infra Pvt Ltd, No: 4/311-12, S S Complex, Kottai Pirivu, Bilichi (Post), Mettupalayam Road, Chinna Mathampalayam, Coimbatore – 641 019.",
+    "address": "InfoNest, No: 4/311-12, S S Complex, Kottai Pirivu, Bilichi (Post), Mettupalayam Road, Chinna Mathampalayam, Coimbatore – 641 019.",
     "mapQuery": "Santhosh+Infinity+Infra+Kottai+Pirivu+Bilichi+Mettupalayam+Road+Chinna+Mathampalayam+Coimbatore+641019"
   },
   "panels": [

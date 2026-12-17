@@ -32,7 +32,7 @@ export function FloatingContactDock({
   const handleWhatsApp = () => {
     const cleanNum = whatsappPhone.replace(/[^0-9]/g, '');
     const url = `https://wa.me/${cleanNum}?text=${encodeURIComponent(
-      'Hello Santhosh Infinity Infra, I would like to inquire about your construction and property services.',
+      'Hello InfoNest, I would like to inquire about your construction and property services.',
     )}`;
     Linking.openURL(url).catch(() => {});
   };

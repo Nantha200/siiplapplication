@@ -2388,7 +2388,7 @@ export function AdminDashboardScreen() {
         <View style={styles.adminHeaderCopy}>
           <SectionHeader
             title="PMS Admin"
-            subtitle="Santhosh Infinity Infra property management"
+            subtitle="InfoNest property management"
           />
         </View>
         <Pressable

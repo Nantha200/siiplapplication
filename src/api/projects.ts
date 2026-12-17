@@ -2,7 +2,7 @@ import { Id, Project, ProjectImage, ProjectMedia } from '../types/api';
 import { resolveMediaUrl } from '../utils/media';
 
 /**
- * Curated signature projects by Santhosh Infinity Infra.
+ * Curated signature projects by InfoNest.
  * Decoupled from legacy /api/projects endpoint which does not exist on PMS backend.
  */
 const CURATED_PROJECTS: Project[] = [
@@ -15,7 +15,7 @@ const CURATED_PROJECTS: Project[] = [
     builtUpArea: 4200,
     projectStatus: 'Handed Over',
     description: 'Bespoke contemporary multi-level duplex residence crafted with premium Italian marble and energy-efficient architecture.',
-    developer: 'Santhosh Infinity Infra',
+    developer: 'InfoNest',
     phone: '+91 6369018178',
     email: 'support@santhoshinfinityinfra.com',
   },
@@ -28,7 +28,7 @@ const CURATED_PROJECTS: Project[] = [
     builtUpArea: 3850,
     projectStatus: 'Completed',
     description: 'High-end residential structure blending traditional Vastu compliance with luxury exterior textures and smart living spaces.',
-    developer: 'Santhosh Infinity Infra',
+    developer: 'InfoNest',
     phone: '+91 6369018178',
     email: 'support@santhoshinfinityinfra.com',
   },
@@ -41,7 +41,7 @@ const CURATED_PROJECTS: Project[] = [
     builtUpArea: 5100,
     projectStatus: 'Handed Over',
     description: 'Lush greenery integrated living with solar ready roof-lines, custom landscaped patio, and double height foyer.',
-    developer: 'Santhosh Infinity Infra',
+    developer: 'InfoNest',
     phone: '+91 6369018178',
     email: 'support@santhoshinfinityinfra.com',
   },

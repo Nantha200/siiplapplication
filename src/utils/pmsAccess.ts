@@ -199,18 +199,224 @@ export function getRoleLandingRoute(
   return r ? { name: 'Tabs' } : { name: 'Onboarding' };
 }
 
+export interface NavMenuItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  screen: keyof RootStackParamList;
+  icon: string;
+  roles?: readonly string[];
+  hidden?: boolean;
+  children?: readonly NavMenuItem[];
+}
+
+export interface NavMenuGroup {
+  id: string;
+  title: string;
+  roles?: readonly string[];
+  items: readonly NavMenuItem[];
+}
+
+export const canSee = (
+  roles: readonly string[] | undefined,
+  currentRole: string,
+): boolean => !roles || roles.includes(currentRole);
+
+export const isItemVisible = (
+  item: { hidden?: boolean; roles?: readonly string[] },
+  currentRole: string,
+): boolean => !item.hidden && canSee(item.roles, currentRole);
+
+export const ADMIN_NAV_GROUPS: readonly NavMenuGroup[] = [
+  {
+    id: 'property-portfolio',
+    title: 'PROPERTY PORTFOLIO',
+    items: [
+      {
+        id: 'property-listings',
+        title: 'Property Listings',
+        subtitle: 'Rent & Lease listings portfolio',
+        screen: 'AdminProperties',
+        icon: 'building',
+      },
+      {
+        id: 'property-review-tracker',
+        title: 'Property Review Tracker',
+        subtitle: 'Verify RENT/LEASE details, media, and publication',
+        screen: 'AdminPropertyReviewTracker',
+        icon: 'shield',
+      },
+      {
+        id: 'interested',
+        title: 'Interested',
+        subtitle: 'Customer property interests & follow-ups',
+        screen: 'AdminInterests',
+        icon: 'heart',
+        roles: ['ADMIN', 'PMS_ADMIN', 'STAFF', 'COMPANY_REAL_ESTATE_AGENT'],
+      },
+      {
+        id: 'enquiries',
+        title: 'Enquiries',
+        subtitle: 'Rent, lease & customer enquiries',
+        screen: 'AdminEnquiries',
+        icon: 'mail',
+        roles: ['ADMIN', 'PMS_ADMIN', 'STAFF', 'COMPANY_REAL_ESTATE_AGENT'],
+      },
+      {
+        id: 'property-visits',
+        title: 'Property Visits',
+        subtitle: 'Upcoming and recent property visits',
+        screen: 'AdminVisits',
+        icon: 'calendar',
+        roles: ['ADMIN', 'PMS_ADMIN', 'STAFF', 'COMPANY_REAL_ESTATE_AGENT'],
+      },
+    ],
+  },
+  {
+    id: 'tenant-onboarding',
+    title: 'TENANT ONBOARDING',
+    roles: ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    items: [
+      {
+        id: 'invitations',
+        title: 'Invitations',
+        subtitle: 'Send & track tenant invitations',
+        screen: 'AdminInvitations',
+        icon: 'handshake',
+      },
+      {
+        id: 'applications',
+        title: 'Applications',
+        subtitle: 'Review, approve, or reject applications',
+        screen: 'AdminApplications',
+        icon: 'fileText',
+      },
+      {
+        id: 'kyc-documents',
+        title: 'KYC Documents',
+        subtitle: 'Document & identity checks',
+        screen: 'AdminKyc',
+        icon: 'shield',
+      },
+      {
+        id: 'agreements',
+        title: 'Agreements',
+        subtitle: 'Digital rental & lease contracts',
+        screen: 'AdminAgreements',
+        icon: 'fileText',
+      },
+      {
+        id: 'payments',
+        title: 'Payments',
+        subtitle: 'Invoices, dues & collections',
+        screen: 'AdminPayments',
+        icon: 'creditCard',
+      },
+      {
+        id: 'move-in',
+        title: 'Move In',
+        subtitle: 'Handover & move-in checklists',
+        screen: 'AdminMoveIn',
+        icon: 'key',
+      },
+      {
+        id: 'lifecycle-tracker',
+        title: 'Lifecycle Tracker',
+        subtitle: 'Active tenant lifecycle & moves',
+        screen: 'AdminTenants',
+        icon: 'layers',
+      },
+    ],
+  },
+  {
+    id: 'operations-content',
+    title: 'OPERATIONS & CONTENT',
+    items: [
+      {
+        id: 'users',
+        title: 'Users',
+        subtitle: 'Registered user accounts',
+        screen: 'AdminUsers',
+        icon: 'user',
+        roles: ['ADMIN', 'PMS_ADMIN'],
+      },
+      {
+        id: 'staff-management',
+        title: 'Staff Management',
+        subtitle: 'Staff accounts and access permissions',
+        screen: 'AdminStaff',
+        icon: 'users',
+        roles: ['ADMIN', 'PMS_ADMIN', 'COMPANY_FIELD_OFFICER'],
+      },
+      {
+        id: 'testimonials-reviews',
+        title: 'Testimonials & Reviews',
+        subtitle: 'Customer testimonials & viewing tracker',
+        screen: 'AdminTestimonials',
+        icon: 'star',
+        roles: ['ADMIN', 'PMS_ADMIN'],
+      },
+      {
+        id: 'viewing-tracker',
+        title: 'Customer Viewing Tracker',
+        subtitle: 'Review customer viewing, search, and visit activity',
+        screen: 'AdminCustomerViewingTracker',
+        icon: 'eye',
+        roles: ['ADMIN', 'PMS_ADMIN'],
+      },
+    ],
+  },
+  {
+    id: 'agreements-forms',
+    title: 'AGREEMENTS / FORMS',
+    items: [
+      {
+        id: 'agreements-forms-entry',
+        title: 'Agreements / Forms',
+        subtitle: 'Compliance agreements & property forms',
+        screen: 'AdminAgreements',
+        icon: 'fileText',
+      },
+    ],
+  },
+] as const;
+
+export function getVisibleNavGroups(role: UserRole | string | null | undefined): {
+  id: string;
+  title: string;
+  items: NavMenuItem[];
+}[] {
+  const currentRole = cleanRole(role);
+  return ADMIN_NAV_GROUPS
+    .filter(group => canSee(group.roles, currentRole))
+    .map(group => ({
+      id: group.id,
+      title: group.title,
+      items: group.items
+        .filter(item => isItemVisible(item, currentRole))
+        .map(item => ({
+          ...item,
+          children: item.children
+            ? item.children.filter(child => canSee(child.roles, currentRole))
+            : undefined,
+        })),
+    }))
+    .filter(group => group.items.length > 0);
+}
+
 const AGENT_ALLOWED_SCREENS = new Set<string>([
   'AdminDashboard',
   'StaffDashboard',
   'AdminProperties',
   'AdminRent',
   'AdminLease',
+  'AdminPropertyReviewTracker',
+  'AdminInterests',
   'AdminEnquiries',
   'AdminRentEnquiries',
   'AdminLeaseEnquiries',
   'AdminVisits',
-  'AdminStaff',
-  'AdminPropertyReviewTracker',
+  'AdminAgreements',
 ]);
 
 const FIELD_OFFICER_ALLOWED_SCREENS = new Set<string>([
@@ -219,22 +425,13 @@ const FIELD_OFFICER_ALLOWED_SCREENS = new Set<string>([
   'AdminProperties',
   'AdminRent',
   'AdminLease',
-  'AdminInterests',
-  'AdminEnquiries',
-  'AdminRentEnquiries',
-  'AdminLeaseEnquiries',
-  'AdminVisits',
-  'AdminTenants',
-  'AdminApplications',
-  'AdminInvitations',
-  'AdminKyc',
-  'AdminAgreements',
-  'AdminPayments',
-  'AdminMoveIn',
   'AdminPropertyReviewTracker',
+  'AdminStaff',
+  'AdminAgreements',
 ]);
 
 const COMPLIANCE_ALLOWED_SCREENS = new Set<string>([
+  'AdminProperties',
   'AdminPropertyReviewTracker',
   'AdminAgreements',
 ]);

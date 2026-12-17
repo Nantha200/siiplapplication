@@ -725,9 +725,6 @@ export function PropertyDashboardScreen() {
                 <AppText variant="h3" color="#0F172A" style={styles.catHeaderTitle}>
                   Rent Homes
                 </AppText>
-                <AppText variant="caption" color="#475569" style={styles.catCountText} numberOfLines={1}>
-                  {stats.rentCount || 0} Available Listings
-                </AppText>
               </View>
 
               <View style={styles.catFooterRow}>
@@ -760,9 +757,6 @@ export function PropertyDashboardScreen() {
                 </View>
                 <AppText variant="h3" color="#0F172A" style={styles.catHeaderTitle}>
                   Lease Homes
-                </AppText>
-                <AppText variant="caption" color="#475569" style={styles.catCountText} numberOfLines={1}>
-                  {stats.leaseCount || 0} Available Listings
                 </AppText>
               </View>
 

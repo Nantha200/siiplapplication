@@ -13,7 +13,7 @@ import type { RootStackParamList } from '../types/navigation';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
-// Showcase static projects curated by Santhosh Infinity Infra
+// Showcase static projects curated by InfoNest
 const SHOWCASE_ITEMS = [
   {
     id: 'nilaya',

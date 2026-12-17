@@ -18,48 +18,67 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 const VERIFIED_SUPPORT_PHONE = '+918660743112';
 const VERIFIED_WHATSAPP_PHONE = '+919629166669';
-const VERIFIED_EMAIL = CONTACT.cards.find(c => c.title === 'Mail Us')?.detail || 'support@santhoshinfinityinfra.com';
+const VERIFIED_EMAIL =
+  CONTACT.cards.find(c => c.title === 'Mail Us')?.detail ||
+  'support@santhoshinfinityinfra.com';
 
 const QUICK_ACTIONS = [
   {
     id: 'enquiry',
-    title: 'General Property Enquiry',
-    desc: 'Submit detailed questions about buying, renting, or leasing.',
+    title: 'Property Enquiry',
+    desc: 'Ask questions about properties.',
     route: 'Enquiry' as const,
     icon: 'mail' as const,
-    badge: '24H RESPONSE',
+    badge: 'ENQUIRY',
+    accent: 'navy' as const,
   },
   {
     id: 'my-visits',
-    title: 'My Site Visits & Feedback',
-    desc: 'View scheduled walkthroughs, reschedule dates, and rate visits.',
+    title: 'My Site Visits',
+    desc: 'Manage your visits and share feedback.',
     route: 'MyVisits' as const,
     icon: 'star' as const,
     badge: 'MY BOOKINGS',
+    accent: 'gold' as const,
   },
   {
     id: 'my-tenancy',
     title: 'My Tenancy & KYC',
-    desc: 'Track tenant onboarding progress and view requested KYC documents.',
+    desc: 'Track your tenancy and KYC status.',
     route: 'MyTenancy' as const,
     icon: 'fileText' as const,
-    badge: 'TENANT PORTAL',
+    badge: 'TENANCY',
+    accent: 'navy' as const,
   },
   {
     id: 'site-visit',
-    title: 'Book a Free Site Visit',
-    desc: 'Schedule an on-site property walkthrough with a field engineer.',
+    title: 'Book a Site Visit',
+    desc: 'Schedule a free property visit.',
     route: 'SiteVisit' as const,
     icon: 'calendar' as const,
-    badge: 'FREE INSPECTION',
+    badge: 'FREE VISIT',
+    accent: 'gold' as const,
+  },
+];
+
+const BRANCHES = [
+  {
+    id: 'bengaluru',
+    tag: 'HEAD OFFICE',
+    state: 'Karnataka',
+    title: 'Bengaluru Office',
+    address: CONTACT.headOffice.address,
+    mapQuery: CONTACT.headOffice.mapQuery,
+    phone: VERIFIED_SUPPORT_PHONE,
   },
   {
-    id: 'lease-listings',
-    title: 'Lease Properties',
-    desc: 'Explore residential apartments, villas, and long-term leases.',
-    route: 'LeaseListings' as const,
-    icon: 'building' as const,
-    badge: 'LONG-TERM',
+    id: 'coimbatore',
+    tag: 'REGIONAL BRANCH',
+    state: 'Tamil Nadu',
+    title: 'Coimbatore Office',
+    address: CONTACT.branchOffice.address,
+    mapQuery: CONTACT.branchOffice.mapQuery,
+    phone: VERIFIED_SUPPORT_PHONE,
   },
 ];
 
@@ -67,19 +86,19 @@ const COMPLIANCE_DOCS = [
   {
     id: 'privacy',
     title: 'Privacy Policy',
-    desc: 'How we safeguard customer and property information.',
+    desc: 'Learn how we protect your information.',
     doc: 'privacy-policy' as const,
   },
   {
     id: 'terms',
     title: 'Terms & Conditions',
-    desc: 'Brokerage, listing guidelines, and advisory terms.',
+    desc: 'Understand our service terms and guidelines.',
     doc: 'terms-and-conditions' as const,
   },
   {
     id: 'refund',
     title: 'Refund Policy',
-    desc: 'Transparent guidelines regarding deposits and fees.',
+    desc: 'Learn about deposit and fee refunds.',
     doc: 'refund' as const,
   },
 ];
@@ -88,8 +107,8 @@ export function PropertySupportScreen() {
   const insets = useSafeAreaInsets();
   const nav = useNavigation<Nav>();
 
-  const handleCall = () => {
-    openUrl(telUrl(VERIFIED_SUPPORT_PHONE));
+  const handleCall = (phone = VERIFIED_SUPPORT_PHONE) => {
+    openUrl(telUrl(phone));
   };
 
   const handleWhatsApp = () => {
@@ -102,32 +121,46 @@ export function PropertySupportScreen() {
   };
 
   const handleEmail = () => {
-    Linking.openURL(`mailto:${VERIFIED_EMAIL}?subject=${encodeURIComponent('InfoNest Property & Support Enquiry')}`).catch(() => { });
+    Linking.openURL(
+      `mailto:${VERIFIED_EMAIL}?subject=${encodeURIComponent('InfoNest Property & Support Enquiry')}`,
+    ).catch(() => {});
+  };
+
+  const handleDirections = (mapQuery: string) => {
+    openUrl(`https://www.google.com/maps/search/?api=1&query=${mapQuery}`);
   };
 
   return (
     <View style={styles.screenRoot}>
-      {/* InfoNest Navy Concierge Header */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + spacing.xs, 22) }]}>
+      {/* Deep Navy Concierge Header */}
+      <View
+        style={[
+          styles.header,
+          { paddingTop: Math.max(insets.top + spacing.xs, 20) },
+        ]}>
         <View style={styles.brandRow}>
           <View style={styles.brandDot} />
-          <AppText variant="caption" color="#940106" style={styles.brandSubtitle}>
-            INFONEST CONCIERGE DESK
+          <AppText variant="caption" color="#8CE0CF" style={styles.brandSubtitle}>
+            SUPPORT DESK
           </AppText>
         </View>
-        <AppText variant="h2" color="#0F172A" style={styles.headerTitle}>
-          Support & Assistance
+        <AppText variant="h2" color="#FFFFFF" style={styles.headerTitle}>
+          Support &amp; Assistance
         </AppText>
-        <AppText variant="caption" color="#64748B" style={styles.headerSubtitle}>
-          Mon–Sat · 9:00 AM – 7:00 PM IST · Advisors & field engineers ready to help
+        <AppText variant="caption" color="#DCE5F0" style={styles.headerSubtitle}>
+          We&apos;re here to help, Monday to Saturday , 9 AM to 7 PM
         </AppText>
       </View>
 
       <Screen
         keyboardAware={false}
         padded={false}
-        contentContainerStyle={{ paddingHorizontal: spacing.md, paddingTop: spacing.md, backgroundColor: '#F4F7FB' }}>
-        {/* 1. Direct Contact Channels Dock */}
+        contentContainerStyle={{
+          paddingHorizontal: spacing.md,
+          paddingTop: spacing.md,
+          backgroundColor: '#F4F7FB',
+        }}>
+        {/* 1. Talk to Us Directly */}
         <Card style={styles.contactCard}>
           <View style={styles.contactCardHeader}>
             <View style={styles.headerIconWrap}>
@@ -137,7 +170,7 @@ export function PropertySupportScreen() {
               <AppText variant="subheading" color="#0F172A" style={styles.cardTitle}>
                 Talk to Us Directly
               </AppText>
-              <AppText variant="caption" color="#64748B">
+              <AppText variant="caption" color="#64748B" style={styles.cardSub}>
                 Instant phone, WhatsApp, or official email support
               </AppText>
             </View>
@@ -146,17 +179,21 @@ export function PropertySupportScreen() {
           <View style={styles.contactButtonsRow}>
             <Pressable
               style={styles.contactChannelBtn}
-              onPress={handleCall}
+              onPress={() => handleCall()}
               accessibilityRole="button"
               accessibilityLabel={`Call ${VERIFIED_SUPPORT_PHONE}`}>
               <View style={[styles.channelIconWrap, { backgroundColor: '#EEF4FA' }]}>
-                <Icon name="phone" size={18} color="#17365D" />
+                <Icon name="phone" size={17} color="#17365D" />
               </View>
               <AppText variant="label" color="#0F172A" style={styles.channelLabel}>
-                Call Desk
+                Call Us
               </AppText>
-              <AppText variant="caption" color="#64748B" style={styles.channelSub} numberOfLines={1}>
-                Voice Support
+              <AppText
+                variant="caption"
+                color="#64748B"
+                style={styles.channelSub}
+                numberOfLines={1}>
+                Phone Support
               </AppText>
             </Pressable>
 
@@ -166,13 +203,17 @@ export function PropertySupportScreen() {
               accessibilityRole="button"
               accessibilityLabel="Chat on WhatsApp">
               <View style={[styles.channelIconWrap, styles.whatsappIconWrap]}>
-                <Icon name="whatsapp" size={18} color="#940106" />
+                <Icon name="whatsapp" size={17} color="#B78322" />
               </View>
               <AppText variant="label" color="#0F172A" style={styles.channelLabel}>
                 WhatsApp
               </AppText>
-              <AppText variant="caption" color="#940106" style={styles.channelSub} numberOfLines={1}>
-                Live Chat
+              <AppText
+                variant="caption"
+                color="#0F766E"
+                style={styles.channelSub}
+                numberOfLines={1}>
+                Chat with Us
               </AppText>
             </Pressable>
 
@@ -182,102 +223,146 @@ export function PropertySupportScreen() {
               accessibilityRole="button"
               accessibilityLabel={`Send email to ${VERIFIED_EMAIL}`}>
               <View style={[styles.channelIconWrap, { backgroundColor: '#EEF4FA' }]}>
-                <Icon name="mail" size={18} color="#17365D" />
+                <Icon name="mail" size={17} color="#17365D" />
               </View>
               <AppText variant="label" color="#0F172A" style={styles.channelLabel}>
                 Email
               </AppText>
-              <AppText variant="caption" color="#64748B" style={styles.channelSub} numberOfLines={1}>
-                24h Reply
+              <AppText
+                variant="caption"
+                color="#64748B"
+                style={styles.channelSub}
+                numberOfLines={1}>
+                Send an Email
               </AppText>
             </Pressable>
           </View>
         </Card>
 
-        {/* 2. Self-Service 2-Column Tiles */}
+        {/* 2. Self-Service & Bookings */}
         <View style={styles.sectionHeaderRow}>
           <View style={styles.sectionBar} />
           <AppText variant="h3" color="#0F172A" style={styles.sectionTitle}>
-            Self-Service & Bookings
+            Self-Service &amp; Bookings
           </AppText>
         </View>
 
         <View style={styles.actionGrid}>
-          {QUICK_ACTIONS.map((action, idx) => {
-            const isFullWidth = idx === QUICK_ACTIONS.length - 1 && QUICK_ACTIONS.length % 2 === 1;
-            const isTeal = idx % 2 === 1;
+          {QUICK_ACTIONS.map(action => {
+            const isGold = action.accent === 'gold';
+            const iconBg = isGold ? '#FEF7E6' : '#EEF4FA';
+            const accentColor = isGold ? '#B78322' : '#17365D';
+            const badgeTextColor = isGold ? '#92620A' : '#17365D';
             return (
               <Card
                 key={action.id}
-                style={[styles.actionCard, isFullWidth && styles.actionCardFull]}
+                style={styles.actionCard}
                 onPress={() => nav.navigate(action.route)}
                 accessibilityRole="button"
                 accessibilityLabel={`${action.title}: ${action.desc}`}>
                 <View style={styles.actionCardTop}>
-                  <View style={[styles.actionIconCircle, { backgroundColor: isTeal ? '#FDF2F2' : '#EEF4FA' }]}>
-                    <Icon name={action.icon} size={19} color={isTeal ? '#940106' : '#17365D'} />
+                  <View style={[styles.actionIconCircle, { backgroundColor: iconBg }]}>
+                    <Icon name={action.icon} size={18} color={accentColor} />
                   </View>
-                  <View style={[styles.actionBadgePill, { backgroundColor: isTeal ? '#FDF2F2' : '#EEF4FA' }]}>
+                  <View style={[styles.actionBadgePill, { backgroundColor: iconBg }]}>
                     <AppText
                       variant="caption"
-                      color={isTeal ? '#940106' : '#17365D'}
+                      color={badgeTextColor}
                       style={styles.actionBadgeText}
                       numberOfLines={1}>
                       {action.badge}
                     </AppText>
                   </View>
                 </View>
-                <AppText variant="label" color="#0F172A" style={styles.actionTitle} numberOfLines={2}>
+                <AppText
+                  variant="label"
+                  color="#0F172A"
+                  style={styles.actionTitle}
+                  numberOfLines={2}>
                   {action.title}
                 </AppText>
-                <AppText variant="caption" color="#64748B" style={styles.actionDesc} numberOfLines={2}>
+                <AppText
+                  variant="caption"
+                  color="#64748B"
+                  style={styles.actionDesc}
+                  numberOfLines={2}>
                   {action.desc}
                 </AppText>
                 <View style={styles.actionArrowRow}>
-                  <AppText variant="caption" color={isTeal ? '#940106' : '#17365D'} style={styles.actionLinkText}>
+                  <AppText
+                    variant="caption"
+                    color={accentColor}
+                    style={styles.actionLinkText}>
                     Open
                   </AppText>
-                  <Icon name="arrowRight" size={13} color={isTeal ? '#940106' : '#17365D'} />
+                  <Icon name="arrowRight" size={13} color={accentColor} />
                 </View>
               </Card>
             );
           })}
         </View>
 
-        {/* 3. Regional Office Hubs */}
+        {/* 3. Our Branches */}
         <View style={styles.sectionHeaderRow}>
           <View style={styles.sectionBar} />
           <AppText variant="h3" color="#0F172A" style={styles.sectionTitle}>
-            Regional Offices
+            Our Branches
           </AppText>
         </View>
 
-        <Card
-          style={styles.officeCard}
-          onPress={() => nav.navigate('Contact')}
-          accessibilityRole="button"
-          accessibilityLabel="View Bengaluru and Coimbatore Regional Offices">
-          <View style={styles.officeRow}>
-            <View style={styles.officeIconCircle}>
-              <Icon name="mapPin" size={21} color="#17365D" />
-            </View>
-            <View style={styles.officeTextCol}>
-              <AppText variant="label" color="#0F172A" style={styles.officeHeading}>
-                Bengaluru & Coimbatore Offices
-              </AppText>
-              <AppText variant="caption" color="#64748B" style={styles.officeSub}>
-                Hennur Main Road, Bengaluru & Mettupalayam Road, Coimbatore
+        {BRANCHES.map(branch => (
+          <Card key={branch.id} style={styles.branchCard}>
+            <View style={styles.branchTopRow}>
+              <View style={styles.branchTagPill}>
+                <Icon name="building" size={12} color="#17365D" />
+                <AppText variant="caption" color="#17365D" style={styles.branchTagText}>
+                  {branch.tag}
+                </AppText>
+              </View>
+              <AppText variant="caption" color="#64748B" style={styles.branchStateText}>
+                {branch.state}
               </AppText>
             </View>
-            <Icon name="chevronRight" size={18} color="#64748B" />
-          </View>
-        </Card>
 
-        {/* 4. Trust, Legal & Compliance */}
+            <AppText variant="h3" color="#0F172A" style={styles.branchTitle}>
+              {branch.title}
+            </AppText>
+
+            <View style={styles.branchAddressRow}>
+              <View style={styles.branchPinWrap}>
+                <Icon name="mapPin" size={15} color="#475569" />
+              </View>
+              <AppText variant="body" color="#334155" style={styles.branchAddress}>
+                {branch.address}
+              </AppText>
+            </View>
+
+            <View style={styles.branchActionsRow}>
+              <Pressable
+                style={styles.directionsBtn}
+                onPress={() => handleDirections(branch.mapQuery)}
+                accessibilityRole="button"
+                accessibilityLabel={`Get directions to ${branch.title}`}>
+                <AppText variant="label" color="#0F172A" style={styles.directionsBtnText}>
+                  Get Directions
+                </AppText>
+              </Pressable>
+              <Pressable
+                style={styles.branchCallBtn}
+                onPress={() => handleCall(branch.phone)}
+                accessibilityRole="button"
+                accessibilityLabel={`Call ${branch.title}`}>
+                <Icon name="phone" size={17} color="#17365D" />
+              </Pressable>
+            </View>
+          </Card>
+        ))}
+
+        {/* 4. Legal & Policies */}
         <View style={styles.sectionHeaderRow}>
           <View style={styles.sectionBar} />
           <AppText variant="h3" color="#0F172A" style={styles.sectionTitle}>
-            Legal & Policies
+            Legal &amp; Policies
           </AppText>
         </View>
 
@@ -285,7 +370,10 @@ export function PropertySupportScreen() {
           {COMPLIANCE_DOCS.map((doc, idx) => (
             <Pressable
               key={doc.id}
-              style={[styles.complianceRow, idx < COMPLIANCE_DOCS.length - 1 && styles.complianceBorder]}
+              style={[
+                styles.complianceRow,
+                idx < COMPLIANCE_DOCS.length - 1 && styles.complianceBorder,
+              ]}
               onPress={() => nav.navigate('Legal', { doc: doc.doc })}
               accessibilityRole="button"
               accessibilityLabel={doc.title}>
@@ -305,6 +393,35 @@ export function PropertySupportScreen() {
           ))}
         </Card>
 
+        {/* 5. Connect on Social Channels */}
+        <View style={styles.socialSection}>
+          <AppText variant="caption" color="#475569" style={styles.socialHeading}>
+            CONNECT ON SOCIAL CHANNELS
+          </AppText>
+          <View style={styles.socialRow}>
+            {CONTACT.socials.map(social => {
+              const isInsta = social.label.toLowerCase().includes('instagram');
+              return (
+                <Pressable
+                  key={social.label}
+                  style={styles.socialPill}
+                  onPress={() => openUrl(social.href)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ${social.label}`}>
+                  <Icon
+                    name={isInsta ? 'instagram' : 'linkedin'}
+                    size={16}
+                    color={social.color}
+                  />
+                  <AppText variant="label" color="#0F172A" style={styles.socialLabel}>
+                    {social.label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         <View style={{ height: Math.max(insets.bottom, 12) + 88 }} />
       </Screen>
     </View>
@@ -317,40 +434,45 @@ const styles = StyleSheet.create({
     backgroundColor: '#F4F7FB',
   },
   header: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    backgroundColor: '#17365D',
+    paddingHorizontal: spacing.md + 2,
+    paddingBottom: spacing.md + 4,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
   },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 2,
+    marginBottom: 4,
   },
   brandDot: {
     width: 7,
     height: 7,
     borderRadius: radius.pill,
-    backgroundColor: '#940106',
+    backgroundColor: '#D4A33A',
   },
   brandSubtitle: {
     fontWeight: '800',
-    letterSpacing: 0.9,
-    fontSize: 10,
+    letterSpacing: 1.1,
+    fontSize: 10.5,
   },
   headerTitle: {
     fontWeight: '900',
-    marginBottom: 2,
+    fontSize: 23,
+    marginBottom: 3,
   },
   headerSubtitle: {
-    lineHeight: 17,
-    fontSize: 12,
+    lineHeight: 18,
+    fontSize: 12.5,
   },
   cardTitle: {
     fontWeight: '800',
-    fontSize: 15,
+    fontSize: 15.5,
+  },
+  cardSub: {
+    lineHeight: 17,
+    marginTop: 1,
   },
   contactCard: {
     marginBottom: spacing.lg,
@@ -358,18 +480,18 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#DCE5F0',
+    borderColor: '#E2E8F0',
     ...shadow.card,
   },
   contactCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: spacing.sm + 2,
     marginBottom: spacing.md,
   },
   headerIconWrap: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: 13,
     backgroundColor: '#EEF4FA',
     justifyContent: 'center',
@@ -380,21 +502,21 @@ const styles = StyleSheet.create({
   },
   contactButtonsRow: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 9,
   },
   contactChannelBtn: {
     flex: 1,
     alignItems: 'center',
-    backgroundColor: '#F4F7FB',
+    backgroundColor: '#F8FAFC',
     borderRadius: 16,
-    paddingVertical: 12,
+    paddingVertical: 13,
     paddingHorizontal: 6,
     borderWidth: 1,
-    borderColor: '#DCE5F0',
+    borderColor: '#E2E8F0',
   },
   whatsappChannelBtn: {
-    backgroundColor: '#F2FBF8',
-    borderColor: '#CBEAE3',
+    backgroundColor: '#F2FBF7',
+    borderColor: '#CBEFE0',
   },
   channelIconWrap: {
     width: 38,
@@ -402,17 +524,17 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 7,
   },
   whatsappIconWrap: {
-    backgroundColor: '#FDF2F2',
+    backgroundColor: '#FEF7E6',
   },
   channelLabel: {
     fontWeight: '800',
-    fontSize: 12,
+    fontSize: 12.5,
   },
   channelSub: {
-    fontSize: 10,
+    fontSize: 10.5,
     marginTop: 2,
     textAlign: 'center',
     fontWeight: '600',
@@ -427,10 +549,10 @@ const styles = StyleSheet.create({
     width: 4,
     height: 18,
     borderRadius: 2,
-    backgroundColor: '#940106',
+    backgroundColor: '#D4A33A',
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 16.5,
     fontWeight: '800',
   },
   actionGrid: {
@@ -446,17 +568,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#DCE5F0',
+    borderColor: '#E2E8F0',
     ...shadow.card,
-  },
-  actionCardFull: {
-    width: '100%',
   },
   actionCardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 12,
     gap: 6,
   },
   actionIconCircle: {
@@ -467,25 +586,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   actionBadgePill: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: radius.pill,
-    maxWidth: '58%',
+    flexShrink: 1,
+    maxWidth: '62%',
   },
   actionBadgeText: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '800',
     letterSpacing: 0.4,
   },
   actionTitle: {
     fontWeight: '800',
-    fontSize: 13.5,
-    marginBottom: 3,
+    fontSize: 14,
+    marginBottom: 4,
   },
   actionDesc: {
     lineHeight: 16,
     fontSize: 11.5,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   actionArrowRow: {
     flexDirection: 'row',
@@ -494,40 +614,86 @@ const styles = StyleSheet.create({
   },
   actionLinkText: {
     fontWeight: '800',
-    fontSize: 11.5,
+    fontSize: 12,
   },
-  officeCard: {
-    marginBottom: spacing.lg,
-    padding: 14,
+  branchCard: {
+    marginBottom: 14,
+    padding: spacing.md,
     backgroundColor: colors.white,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#DCE5F0',
+    borderColor: '#E2E8F0',
     ...shadow.card,
   },
-  officeRow: {
+  branchTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    justifyContent: 'space-between',
+    marginBottom: 8,
   },
-  officeIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+  branchTagPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     backgroundColor: '#EEF4FA',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  branchTagText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  branchStateText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  branchTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  branchAddressRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginBottom: 14,
+  },
+  branchPinWrap: {
+    marginTop: 2,
+  },
+  branchAddress: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  branchActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  directionsBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: colors.white,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  officeTextCol: {
-    flex: 1,
-  },
-  officeHeading: {
+  directionsBtnText: {
+    fontSize: 13.5,
     fontWeight: '800',
-    marginBottom: 2,
   },
-  officeSub: {
-    lineHeight: 17,
-    fontSize: 11.5,
+  branchCallBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: '#EEF4FA',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   complianceCard: {
     marginBottom: spacing.lg,
@@ -536,14 +702,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#DCE5F0',
+    borderColor: '#E2E8F0',
     ...shadow.card,
   },
   complianceRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 12,
+    paddingVertical: 13,
     gap: 10,
   },
   complianceBorder: {
@@ -551,8 +717,8 @@ const styles = StyleSheet.create({
     borderBottomColor: '#EDF2F7',
   },
   complianceIconWrap: {
-    width: 32,
-    height: 32,
+    width: 34,
+    height: 34,
     borderRadius: 10,
     backgroundColor: '#EEF4FA',
     alignItems: 'center',
@@ -562,7 +728,40 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   complianceDesc: {
-    fontSize: 11,
+    fontSize: 11.5,
     marginTop: 2,
+  },
+  socialSection: {
+    alignItems: 'center',
+    marginTop: 4,
+    marginBottom: spacing.sm,
+  },
+  socialHeading: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+    marginBottom: 12,
+  },
+  socialRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  socialPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: radius.pill,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    ...shadow.card,
+  },
+  socialLabel: {
+    fontSize: 13,
+    fontWeight: '700',
   },
 });
