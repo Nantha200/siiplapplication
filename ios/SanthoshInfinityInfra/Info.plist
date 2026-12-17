@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Santhosh Infinity Infra</string>
+	<string>InfoNest</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconName</key>
@@ -64,11 +64,11 @@
 		<true/>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Santhosh Infinity Infra uses your location to display nearby properties and assist with scheduled site visits.</string>
+	<string>InfoNest uses your location to display nearby properties and assist with scheduled site visits.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Santhosh Infinity Infra requires camera access to capture photos for property submissions and KYC document verification.</string>
+	<string>InfoNest requires camera access to capture photos for property submissions and KYC document verification.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Santhosh Infinity Infra requires photo library access to upload property images and verification documents.</string>
+	<string>InfoNest requires photo library access to upload property images and verification documents.</string>
 	<key>RCTNewArchEnabled</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

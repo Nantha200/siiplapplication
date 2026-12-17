@@ -38,7 +38,7 @@ function wrapText(value: string, limit = 82): string[] {
 
 export function createEnquiriesPdf(rows: EnquiryPdfRow[]): string {
   const lines = [
-    'SANTHOSH INFINITY INFRA - CUSTOMER ENQUIRIES',
+    'INFONEST - CUSTOMER ENQUIRIES',
     `Generated: ${new Date().toLocaleString()}`,
     `Total records: ${rows.length}`,
     '',

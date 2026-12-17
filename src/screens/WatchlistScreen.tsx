@@ -1,21 +1,24 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   FlatList,
+  Image,
   Modal,
   Pressable,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useWatchlist, watchlistStore, type WatchlistItem } from '../api/watchlist';
+import { useWatchlist, type WatchlistItem } from '../api/watchlist';
 import {
   AppText,
   Button,
   ErrorView,
   Icon,
-  LoadingView,
   RemoteImage,
   Screen,
 } from '../components';
@@ -31,12 +34,24 @@ export function WatchlistScreen() {
   const insets = useSafeAreaInsets();
   const nav = useNavigation<Nav>();
   const { items, ready, error, reload, removeFromWatchlist } = useWatchlist();
+  const [refreshing, setRefreshing] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       reload().catch(() => undefined);
     }, [reload])
   );
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await reload();
+    } catch {
+      // handled by hook
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const handleRemove = async (id: number | string, listingType?: RentListingType) => {
     try {
@@ -46,93 +61,158 @@ export function WatchlistScreen() {
     }
   };
 
-  // Filter state
+  // Inline segmented filter state
   const [filterType, setFilterType] = useState<'ALL' | 'RENT' | 'LEASE'>('ALL');
-  const [filterModalVisible, setFilterModalVisible] = useState(false);
   const [confirmRemoveItem, setConfirmRemoveItem] = useState<WatchlistItem | null>(null);
+  const shimmerAnim = useRef(new Animated.Value(0.45)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shimmerAnim, { toValue: 0.9, duration: 850, useNativeDriver: true }),
+        Animated.timing(shimmerAnim, { toValue: 0.45, duration: 850, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [shimmerAnim]);
+
+  const rentCount = items.filter(item => item.listingType !== 'LEASE').length;
+  const leaseCount = items.filter(item => item.listingType === 'LEASE').length;
 
   const displayedItems = items.filter(item => {
     if (filterType === 'ALL') return true;
-    return item.listingType === filterType;
+    return filterType === 'LEASE' ? item.listingType === 'LEASE' : item.listingType !== 'LEASE';
   });
 
   return (
-    <Screen scroll={false} padded={false}>
-      {/* Header matching Lease & Rent pages */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + spacing.xs, spacing.md) }]}>
+    <View style={styles.screenBg}>
+      <Screen scroll={false} padded={false}>
+      {/* InfoNest Navy App Header */}
+      <View style={[styles.header, { paddingTop: Math.max(insets.top + spacing.xs, 20) }]}>
+        <Image
+          source={require('../assets/onboard_villa.jpg')}
+          style={styles.headerBgImage}
+          resizeMode="cover"
+        />
         <View style={styles.topRow}>
           <View style={styles.headerTitles}>
             <View style={styles.brandRow}>
               <View style={styles.brandDot} />
-              <AppText variant="caption" color={colors.primary} style={styles.brandSubtitle}>
-                SAVED PROPERTIES
+              <AppText variant="caption" color="#F5C2C4" style={styles.brandSubtitle}>
+                SAVED COLLECTION
               </AppText>
             </View>
-            <AppText variant="h2" color={colors.ink}>
+            <AppText variant="h2" color="#FFFFFF" style={styles.headerTitle}>
               My Watchlist
-            </AppText>
-            <AppText variant="caption" color={colors.muted} style={styles.headerSubtitleText}>
-              {displayedItems.length === 0
-                ? 'No saved properties'
-                : `${displayedItems.length} saved ${displayedItems.length === 1 ? 'property' : 'properties'}`}
             </AppText>
           </View>
 
-          <Pressable
-            style={styles.filterButton}
-            onPress={() => setFilterModalVisible(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Filter watchlist">
-            <Icon name="sliders" size={13} color={colors.primary} strokeWidth={2.2} />
-            <AppText variant="label" color={colors.ink} style={styles.filterButtonText}>
-              {filterType === 'ALL' ? 'Filter' : filterType}
+          <View style={styles.savedCountBadge}>
+            <Icon name="heart" size={13} color="#FFFFFF" fill="#FFFFFF" />
+            <AppText variant="caption" color="#FFFFFF" style={styles.savedCountText}>
+              {items.length} Saved
             </AppText>
-          </Pressable>
+          </View>
+        </View>
+
+        {/* Inline Segmented Tabs (All | Rent | Lease) */}
+        <View style={styles.segmentRow}>
+          {([
+            { id: 'ALL' as const, label: `All (${items.length})` },
+            { id: 'RENT' as const, label: `Rent (${rentCount})` },
+            { id: 'LEASE' as const, label: `Lease (${leaseCount})` },
+          ]).map(seg => {
+            const active = filterType === seg.id;
+            return (
+              <Pressable
+                key={seg.id}
+                onPress={() => setFilterType(seg.id)}
+                style={[styles.segmentPill, active && styles.segmentPillActive]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}>
+                <AppText
+                  variant="caption"
+                  color={active ? '#17365D' : '#CBD5E1'}
+                  style={[styles.segmentText, active && styles.segmentTextActive]}>
+                  {seg.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
         </View>
       </View>
 
       {/* Watchlist Items or Empty State */}
       {!ready && items.length === 0 ? (
-        <LoadingView label="Loading your interested properties..." />
+        <ScrollView
+          contentContainerStyle={[styles.listContent, { paddingBottom: Math.max(insets.bottom, 16) + 92 }]}
+          showsVerticalScrollIndicator={false}>
+          {[0, 1].map(idx => (
+            <Animated.View key={`wl-skel-${idx}`} style={[styles.skeletonCard, { opacity: shimmerAnim }]}>
+              <View style={styles.skeletonMedia} />
+              <View style={styles.skeletonBody}>
+                <View style={[styles.skeletonLine, { width: '48%', height: 20 }]} />
+                <View style={[styles.skeletonLine, { width: '76%', height: 15 }]} />
+                <View style={styles.skeletonGrid} />
+              </View>
+            </Animated.View>
+          ))}
+        </ScrollView>
       ) : error && items.length === 0 ? (
-        <ErrorView error={error} onRetry={() => reload().catch(() => undefined)} />
+        <ErrorView error={error} onRetry={handleRefresh} />
       ) : displayedItems.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <View style={styles.emptyIconCircle}>
-            <Icon name="heart" size={38} color="#D4AF37" strokeWidth={1.5} />
-          </View>
-          <AppText variant="h3" style={styles.emptyTitle}>
-            No Saved Properties
-          </AppText>
-          <AppText variant="body" color={colors.muted} style={styles.emptyMessage}>
-            {filterType !== 'ALL'
-              ? `No ${filterType.toLowerCase()} properties found in your watchlist.`
-              : 'Tap the heart icon on any rental, lease, or residential property to save it to your personal watchlist.'}
-          </AppText>
+          <View style={styles.emptyCard}>
+            <Animated.View
+              style={[
+                styles.emptyIconCircle,
+                {
+                  transform: [
+                    {
+                      scale: shimmerAnim.interpolate({
+                        inputRange: [0.45, 0.9],
+                        outputRange: [0.96, 1.06],
+                      }),
+                    },
+                  ],
+                },
+              ]}>
+              <Icon name="heart" size={32} color="#17365D" fill="#E0E7FF" strokeWidth={1.8} />
+            </Animated.View>
+            <AppText variant="h3" style={styles.emptyTitle}>
+              {filterType !== 'ALL' ? `No ${filterType.toLowerCase()} properties saved` : 'Your Watchlist Is Empty'}
+            </AppText>
+            <AppText variant="body" color={colors.muted} style={styles.emptyMessage}>
+              {filterType !== 'ALL'
+                ? `Switch to All or explore verified ${filterType.toLowerCase()} homes to shortlist favourites.`
+                : 'Tap the heart icon on any verified rental or lease home to shortlist and compare it here.'}
+            </AppText>
 
-          {filterType !== 'ALL' ? (
-            <Button
-              label="Reset Filter"
-              variant="primary"
-              onPress={() => setFilterType('ALL')}
-              style={styles.emptyBtn}
-            />
-          ) : (
-            <View style={styles.exploreActionsRow}>
+            {filterType !== 'ALL' ? (
               <Button
-                label="Explore Rentals"
+                label="Show All Saved"
                 variant="primary"
-                onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}
-                style={styles.exploreBtn}
+                onPress={() => setFilterType('ALL')}
+                style={styles.emptyBtn}
               />
-              <Button
-                label="Explore Leases"
-                variant="outline"
-                onPress={() => nav.navigate('Tabs', { screen: 'LeaseTab' })}
-                style={styles.exploreBtn}
-              />
-            </View>
-          )}
+            ) : (
+              <View style={styles.exploreActionsRow}>
+                <Button
+                  label="Explore Homes"
+                  variant="primary"
+                  onPress={() => nav.navigate('Tabs', { screen: 'LeaseTab' })}
+                  style={styles.exploreBtn}
+                />
+                <Button
+                  label="Browse Rent"
+                  variant="outline"
+                  onPress={() => nav.navigate('RentListings')}
+                  style={styles.exploreBtn}
+                />
+              </View>
+            )}
+          </View>
         </View>
       ) : (
         <FlatList
@@ -140,10 +220,37 @@ export function WatchlistScreen() {
           keyExtractor={item => `watchlist-${item.id}-${item.listingType}`}
           contentContainerStyle={[
             styles.listContent,
-            { paddingBottom: Math.max(insets.bottom, 16) + 85 },
+            { paddingBottom: Math.max(insets.bottom, 16) + 92 },
           ]}
           showsVerticalScrollIndicator={false}
-          renderItem={({ item, index }) => {
+          ListHeaderComponent={
+            <View style={styles.resultsBar}>
+              <View style={styles.resultsCountRow}>
+                <Icon name="heart" size={13} color="#EF4444" fill="#EF4444" />
+                <AppText variant="caption" color="#334155" style={styles.resultsCountText}>
+                  {displayedItems.length} Shortlisted {displayedItems.length === 1 ? 'Home' : 'Homes'}
+                </AppText>
+              </View>
+              <Pressable
+                onPress={() => nav.navigate('Tabs', { screen: 'LeaseTab' })}
+                style={styles.exploreMoreChip}
+                accessibilityRole="button">
+                <AppText variant="caption" color="#17365D" style={styles.exploreMoreChipText}>
+                  Explore More
+                </AppText>
+                <Icon name="arrowRight" size={12} color="#17365D" />
+              </Pressable>
+            </View>
+          }
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              colors={['#17365D']}
+              tintColor="#17365D"
+            />
+          }
+          renderItem={({ item }) => {
             const isLease = item.listingType === 'LEASE';
             const priceStr = item.price ? formatCurrency(item.price) : 'On request';
             const priceTerm = isLease ? '/lease' : '/month';
@@ -151,181 +258,176 @@ export function WatchlistScreen() {
             const rawImg = typeof item.imageUrl === 'string' ? item.imageUrl.trim() : '';
             const photoUri = rawImg ? resolveMediaUrl(rawImg) : '';
 
-            // Clean dynamic amenities array (NO hardcoded fake tags)
-            // Dynamic specs
-            const hasBedrooms = Boolean(item.noOfBedrooms || item.bedroomType);
             const bedroomsLabel = item.bedroomType || (item.noOfBedrooms ? `${item.noOfBedrooms} BHK` : null);
-            const hasArea = Boolean(item.areaSqft && item.areaSqft > 0);
-            const areaLabel = hasArea ? `${item.areaSqft?.toLocaleString()} sq ft` : null;
-            const hasBaths = Boolean(item.noOfBathrooms && item.noOfBathrooms > 0);
-            const bathsLabel = hasBaths ? `${item.noOfBathrooms} ${item.noOfBathrooms === 1 ? 'Bath' : 'Baths'}` : null;
-            const hasAnySpecs = hasBedrooms || hasArea || hasBaths;
+            const areaLabel = item.areaSqft && item.areaSqft > 0 ? `${item.areaSqft.toLocaleString()} sq ft` : null;
+            const bathsLabel =
+              item.noOfBathrooms && item.noOfBathrooms > 0
+                ? `${item.noOfBathrooms} ${item.noOfBathrooms === 1 ? 'Bath' : 'Baths'}`
+                : null;
+            const hasAnySpecs = Boolean(bedroomsLabel || areaLabel || bathsLabel);
 
             return (
-              <View style={styles.cardContainer}>
-                {/* Compact, Cleanly Aligned Card */}
-                <View style={styles.card}>
-                  {/* Hero Image Section - overflow hidden so image fills exactly */}
-                  <View style={styles.imageSection}>
-                    <RemoteImage
-                      uri={photoUri}
-                      fallbackText="No photo uploaded"
-                      showLoadingText={false}
-                      style={styles.heroImage}
-                      aspectRatio={16 / 9}
-                      rounded={false}
-                    />
+              <Pressable
+                style={({ pressed }) => [styles.card, pressed && { opacity: 0.96 }]}
+                onPress={() =>
+                  nav.navigate('RentDetail', {
+                    id: item.id,
+                    listingType: (item.listingType as RentListingType) || 'RENT',
+                    initialImageUrl: photoUri || undefined,
+                  })
+                }
+                accessibilityRole="button"
+                accessibilityLabel={`${item.title}, ${priceStr}`}>
+                <View style={styles.imageSection}>
+                  <RemoteImage
+                    uri={photoUri}
+                    fallbackText="No photo uploaded"
+                    showLoadingText={false}
+                    style={styles.heroImage}
+                    aspectRatio={16 / 9}
+                    rounded={false}
+                  />
 
-                    {/* Badge: Shows RENT / LEASE or propertyType dynamically */}
-                    <View style={styles.typeBadge}>
-                      {item.isPremium && (
-                        <Icon name="crown" size={11} color="#D4AF37" fill="#D4AF37" strokeWidth={1} />
-                      )}
-                      <AppText style={styles.typeBadgeText}>
-                        {isLease ? 'LEASE' : item.propertyType ? item.propertyType.toUpperCase() : 'RENT'}
-                      </AppText>
-                    </View>
-
-                    <Pressable
-                      style={styles.heartButtonCircle}
-                      hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                      onPress={() => setConfirmRemoveItem(item)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Remove from watchlist">
-                      <Icon name="heart" size={15} color="#EF4444" fill="#EF4444" strokeWidth={0} />
-                    </Pressable>
+                  <View style={[styles.typeBadge, isLease ? styles.typeBadgeTeal : styles.typeBadgeNavy]}>
+                    {item.isPremium ? (
+                      <Icon name="crown" size={11} color="#FFFFFF" strokeWidth={1.8} />
+                    ) : null}
+                    <AppText style={styles.typeBadgeText}>
+                      {isLease ? 'FOR LEASE' : item.propertyType ? item.propertyType.toUpperCase() : 'FOR RENT'}
+                    </AppText>
                   </View>
 
-                  {/* Property Info Content */}
-                  <View style={styles.cardContent}>
-                    {/* Location Pin & Name */}
-                    {item.location ? (
-                      <View style={styles.locationRow}>
-                        <Icon name="mapPin" size={13} color="#94A3B8" strokeWidth={2} />
-                        <AppText style={styles.locationText} numberOfLines={1}>
-                          {item.location}
-                        </AppText>
-                      </View>
-                    ) : null}
+                  <Pressable
+                    style={styles.heartButtonCircle}
+                    hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                    onPress={() => setConfirmRemoveItem(item)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Remove from watchlist">
+                    <Icon name="heart" size={16} color="#EF4444" fill="#EF4444" strokeWidth={0} />
+                  </Pressable>
 
-                    {/* Title */}
-                    <AppText style={styles.propertyTitle} numberOfLines={1}>
-                      {item.title}
-                    </AppText>
+                  {item.location ? (
+                    <View style={styles.imageBottomPill}>
+                      <Icon name="mapPin" size={11} color="#FFFFFF" />
+                      <AppText variant="caption" color="#FFFFFF" style={styles.imageBottomPillText} numberOfLines={1}>
+                        {item.location}
+                      </AppText>
+                    </View>
+                  ) : null}
+                </View>
 
-                    {/* Price & Term: Correct /month for rent, /lease for lease */}
+                <View style={styles.cardContent}>
+                  <View style={styles.priceTopRow}>
                     <View style={styles.priceRow}>
                       <AppText style={styles.priceAmount}>{priceStr}</AppText>
                       <AppText style={styles.priceTerm}>{priceTerm}</AppText>
                     </View>
-
-                    {/* Dynamic Specs Row (Only shown if data exists) */}
-                    {hasAnySpecs && (
-                      <View style={styles.specsRow}>
-                        {bedroomsLabel && (
-                          <View style={styles.specItem}>
-                            <Icon name="home" size={13} color="#0F172A" strokeWidth={2} />
-                            <AppText style={styles.specText}>{bedroomsLabel}</AppText>
-                          </View>
-                        )}
-
-                        {bedroomsLabel && (areaLabel || bathsLabel) && <View style={styles.specDivider} />}
-
-                        {areaLabel && (
-                          <View style={styles.specItem}>
-                            <Icon name="maximize" size={12} color="#0F172A" strokeWidth={2} />
-                            <AppText style={styles.specText}>{areaLabel}</AppText>
-                          </View>
-                        )}
-
-                        {areaLabel && bathsLabel && <View style={styles.specDivider} />}
-
-                        {bathsLabel && (
-                          <View style={styles.specItem}>
-                            <Icon name="bath" size={13} color="#0F172A" strokeWidth={2} />
-                            <AppText style={styles.specText}>{bathsLabel}</AppText>
-                          </View>
-                        )}
+                    {item.propertyType ? (
+                      <View style={styles.categoryChip}>
+                        <AppText style={styles.categoryChipText}>{item.propertyType}</AppText>
                       </View>
-                    )}
+                    ) : null}
+                  </View>
 
-                    {/* Bottom Action Row: [View Details →] | [X] */}
-                    <View style={styles.actionsRow}>
-                      <Pressable
-                        style={({ pressed }) => [
-                          styles.viewDetailsBtn,
-                          pressed && { opacity: 0.9 },
-                        ]}
-                        onPress={() =>
-                          nav.navigate('RentDetail', {
-                            id: item.id,
-                            listingType: (item.listingType as RentListingType) || 'RENT',
-                            initialImageUrl: photoUri || undefined,
-                          })
-                        }
-                        accessibilityRole="button">
-                        <AppText style={styles.viewDetailsBtnText}>View Details</AppText>
-                        <Icon name="arrowRight" size={14} color="#FFFFFF" strokeWidth={2.2} />
-                      </Pressable>
+                  <AppText style={styles.propertyTitle} numberOfLines={1}>
+                    {item.title}
+                  </AppText>
 
-                      {/* Remove from Watchlist Button */}
-                      <Pressable
-                        style={styles.iconCircleBtn}
-                        onPress={() => setConfirmRemoveItem(item)}
-                        accessibilityRole="button"
-                        accessibilityLabel="Remove from Watchlist">
-                        <Icon name="x" size={16} color="#DC2626" strokeWidth={2.4} />
-                      </Pressable>
+                  {item.location ? (
+                    <View style={styles.locationRow}>
+                      <Icon name="mapPin" size={13} color="#940106" strokeWidth={2.2} />
+                      <AppText style={styles.locationText} numberOfLines={1}>
+                        {item.location}
+                      </AppText>
                     </View>
+                  ) : null}
+
+                  {hasAnySpecs ? (
+                    <View style={styles.nbSpecStrip}>
+                      <View style={styles.nbSpecCol}>
+                        <View style={styles.nbSpecIconRow}>
+                          <Icon name="bed" size={12} color="#17365D" />
+                          <AppText variant="label" color="#17365D" numberOfLines={1}>
+                            {bedroomsLabel || item.propertyType || 'Home'}
+                          </AppText>
+                        </View>
+                        <AppText variant="caption" color="#64748B" numberOfLines={1}>
+                          Config
+                        </AppText>
+                      </View>
+                      <View style={styles.nbSpecDivider} />
+                      <View style={styles.nbSpecCol}>
+                        <View style={styles.nbSpecIconRow}>
+                          <Icon name="maximize" size={11} color="#0F172A" />
+                          <AppText variant="label" color="#0F172A" numberOfLines={1}>
+                            {areaLabel || 'Standard'}
+                          </AppText>
+                        </View>
+                        <AppText variant="caption" color="#64748B" numberOfLines={1}>
+                          Area
+                        </AppText>
+                      </View>
+                      <View style={styles.nbSpecDivider} />
+                      <View style={styles.nbSpecCol}>
+                        <View style={styles.nbSpecIconRow}>
+                          <Icon name={bathsLabel ? 'bath' : 'home'} size={11} color="#0F172A" />
+                          <AppText variant="label" color="#0F172A" numberOfLines={1}>
+                            {bathsLabel || (isLease ? 'Lease' : 'Rent')}
+                          </AppText>
+                        </View>
+                        <AppText variant="caption" color="#64748B" numberOfLines={1}>
+                          {bathsLabel ? 'Baths' : 'Listing'}
+                        </AppText>
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {Array.isArray(item.amenities) && item.amenities.length > 0 ? (
+                    <View style={styles.amenityPreviewRow}>
+                      {item.amenities.slice(0, 3).map((amenity, aIdx) => (
+                        <View key={`wl-am-${aIdx}`} style={styles.amenityMiniChip}>
+                          <AppText variant="caption" color="#475569" style={styles.amenityMiniText} numberOfLines={1}>
+                            {String(amenity)}
+                          </AppText>
+                        </View>
+                      ))}
+                      {item.amenities.length > 3 ? (
+                        <AppText variant="caption" color="#17365D" style={styles.amenityMoreText}>
+                          +{item.amenities.length - 3} more
+                        </AppText>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  <View style={styles.actionsRow}>
+                    <Pressable
+                      style={({ pressed }) => [styles.viewDetailsBtn, pressed && { opacity: 0.9 }]}
+                      onPress={() =>
+                        nav.navigate('RentDetail', {
+                          id: item.id,
+                          listingType: (item.listingType as RentListingType) || 'RENT',
+                          initialImageUrl: photoUri || undefined,
+                        })
+                      }
+                      accessibilityRole="button">
+                      <AppText style={styles.viewDetailsBtnText}>View Details</AppText>
+                      <Icon name="arrowRight" size={14} color="#FFFFFF" strokeWidth={2.2} />
+                    </Pressable>
+
+                    <Pressable
+                      style={styles.iconCircleBtn}
+                      onPress={() => setConfirmRemoveItem(item)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove from Watchlist">
+                      <Icon name="trash" size={15} color="#DC2626" strokeWidth={2} />
+                    </Pressable>
                   </View>
                 </View>
-              </View>
+              </Pressable>
             );
           }}
         />
       )}
-
-      {/* Filter Modal */}
-      <Modal
-        visible={filterModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setFilterModalVisible(false)}>
-        <Pressable
-          style={styles.modalBackdrop}
-          onPress={() => setFilterModalVisible(false)}>
-          <View style={styles.modalCard}>
-            <AppText variant="h3" style={styles.modalTitle}>
-              Filter Watchlist
-            </AppText>
-            <View style={styles.filterOptions}>
-              {(['ALL', 'RENT', 'LEASE'] as const).map(fType => (
-                <Pressable
-                  key={fType}
-                  style={[
-                    styles.filterOptionItem,
-                    filterType === fType && styles.filterOptionItemActive,
-                  ]}
-                  onPress={() => {
-                    setFilterType(fType);
-                    setFilterModalVisible(false);
-                  }}>
-                  <AppText
-                    style={[
-                      styles.filterOptionText,
-                      filterType === fType && styles.filterOptionTextActive,
-                    ]}>
-                    {fType === 'ALL' ? 'All Properties' : fType === 'RENT' ? 'Rentals Only' : 'Leases Only'}
-                  </AppText>
-                  {filterType === fType && (
-                    <Icon name="check" size={16} color="#FFFFFF" strokeWidth={2.5} />
-                  )}
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        </Pressable>
-      </Modal>
 
       {/* Remove from Watchlist Confirmation Modal */}
       <Modal
@@ -338,20 +440,20 @@ export function WatchlistScreen() {
           onPress={() => setConfirmRemoveItem(null)}>
           <Pressable style={styles.modalCard} onPress={() => undefined}>
             <View style={styles.confirmIconCircle}>
-              <Icon name="heart" size={22} color={colors.primary} strokeWidth={2} />
+              <Icon name="heart" size={22} color="#17365D" strokeWidth={2} />
             </View>
             <AppText variant="h3" align="center" style={[styles.modalTitle, styles.confirmTitle]}>
               Remove from Watchlist?
             </AppText>
             <AppText variant="body" align="center" color={colors.muted} style={styles.confirmMessage}>
-              {`Are you sure you want to remove ${confirmRemoveItem?.title || 'this property'} from your watchlist?`}
+              {`Are you sure you want to remove "${confirmRemoveItem?.title || 'this property'}" from your saved list?`}
             </AppText>
             <View style={styles.confirmBtnRow}>
               <Pressable
                 style={styles.confirmCancelBtn}
                 onPress={() => setConfirmRemoveItem(null)}
                 accessibilityRole="button">
-                <AppText style={styles.confirmCancelText}>Cancel</AppText>
+                <AppText style={styles.confirmCancelText}>Keep Saved</AppText>
               </Pressable>
               <Pressable
                 style={styles.confirmRemoveBtn}
@@ -369,24 +471,43 @@ export function WatchlistScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-    </Screen>
+      </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  /* Header matching Lease & Rent pages */
+  screenBg: {
+    flex: 1,
+    backgroundColor: '#F4F7FB',
+  },
   header: {
-    backgroundColor: colors.white,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    backgroundColor: '#17365D',
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
+    overflow: 'hidden',
+    position: 'relative',
+    shadowColor: '#0F2440',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  headerBgImage: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    opacity: 0.22,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: 12,
   },
   brandRow: {
     flexDirection: 'row',
@@ -395,38 +516,60 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   brandDot: {
-    width: 6,
-    height: 6,
+    width: 7,
+    height: 7,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    backgroundColor: '#940106',
   },
   brandSubtitle: {
     fontWeight: '800',
-    letterSpacing: 0.8,
+    letterSpacing: 0.9,
     fontSize: 10,
   },
   headerTitles: {
     flex: 1,
   },
-  headerSubtitleText: {
-    fontSize: 12.5,
-    lineHeight: 18,
-    marginTop: 2,
+  headerTitle: {
+    fontWeight: '900',
   },
-  filterButton: {
+  savedCountBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+  },
+  savedCountText: {
+    fontWeight: '800',
+    fontSize: 11.5,
+  },
+  segmentRow: {
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    padding: 4,
+    borderRadius: radius.pill,
+  },
+  segmentPill: {
+    flex: 1,
     paddingVertical: 7,
     borderRadius: radius.pill,
-    backgroundColor: colors.softBg,
-    borderWidth: 1,
-    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  filterButtonText: {
+  segmentPillActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  segmentText: {
+    fontSize: 11.5,
     fontWeight: '700',
-    fontSize: 12,
+  },
+  segmentTextActive: {
+    fontWeight: '800',
   },
 
   /* Empty state */
@@ -434,63 +577,105 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: spacing.lg,
+    padding: spacing.md,
+  },
+  emptyCard: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    padding: 22,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#DCE5F0',
+    shadowColor: '#17365D',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 3,
+  },
+  emptyFeatureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 18,
+  },
+  emptyFeaturePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  emptyFeatureText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   emptyIconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#FEF3C7',
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: '#EEF4FA',
+    borderWidth: 1,
+    borderColor: '#DCE5F0',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 14,
   },
   emptyTitle: {
-    fontSize: 18,
+    fontSize: 19,
     fontWeight: '800',
     color: '#0F172A',
     marginBottom: 6,
   },
   emptyMessage: {
     textAlign: 'center',
-    lineHeight: 18,
-    maxWidth: 280,
+    lineHeight: 19,
+    maxWidth: 290,
     fontSize: 13,
-    marginBottom: 16,
+    marginBottom: 18,
   },
   emptyBtn: {
-    minWidth: 150,
+    minWidth: 140,
+    minHeight: 40,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 10,
   },
   exploreActionsRow: {
     flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.sm,
+    gap: 10,
+    marginTop: spacing.xs,
     width: '100%',
   },
   exploreBtn: {
     flex: 1,
+    minHeight: 40,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
   },
 
-  /* List & Clean Luxury Card */
+  /* List & InfoNest Cards */
   listContent: {
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    gap: 12,
-  },
-  cardContainer: {
-    borderRadius: 18,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    gap: 14,
   },
   card: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    borderRadius: 20,
     overflow: 'hidden',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
+    shadowColor: '#17365D',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
     elevation: 3,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#DCE5F0',
   },
   imageSection: {
     width: '100%',
@@ -506,17 +691,20 @@ const styles = StyleSheet.create({
   },
   typeBadge: {
     position: 'absolute',
-    top: 10,
-    left: 10,
+    top: 12,
+    left: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 12,
-    borderWidth: 0.5,
-    borderColor: 'rgba(255,255,255,0.3)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  typeBadgeNavy: {
+    backgroundColor: 'rgba(23, 54, 93, 0.92)',
+  },
+  typeBadgeTeal: {
+    backgroundColor: 'rgba(148, 1, 6, 0.94)',
   },
   typeBadgeText: {
     color: '#FFFFFF',
@@ -526,148 +714,103 @@ const styles = StyleSheet.create({
   },
   heartButtonCircle: {
     position: 'absolute',
-    top: 10,
-    right: 10,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    top: 12,
+    right: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000000',
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
+    shadowOpacity: 0.16,
+    shadowRadius: 4,
     elevation: 3,
   },
   cardContent: {
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 12,
+    padding: 14,
   },
-  locationRow: {
+  priceTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginBottom: 3,
-  },
-  locationText: {
-    fontSize: 12,
-    color: '#64748B',
-    fontWeight: '500',
-  },
-  propertyTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginBottom: 3,
-    letterSpacing: -0.2,
+    justifyContent: 'space-between',
+    marginBottom: 4,
   },
   priceRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 4,
-    marginBottom: 8,
   },
   priceAmount: {
-    fontSize: 18,
+    fontSize: 19,
     fontWeight: '900',
-    color: '#730000',
+    color: '#17365D',
   },
   priceTerm: {
     fontSize: 12,
     fontWeight: '600',
     color: '#64748B',
   },
-  specsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    paddingVertical: 4,
-    marginBottom: 8,
+  categoryChip: {
+    backgroundColor: '#EEF4FA',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
   },
-  specItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  specText: {
-    fontSize: 12,
+  categoryChipText: {
+    fontSize: 10.5,
     fontWeight: '700',
-    color: '#1E293B',
+    color: '#17365D',
   },
-  specDivider: {
-    width: 1,
-    height: 12,
-    backgroundColor: '#CBD5E1',
-    marginHorizontal: 8,
+  propertyTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 4,
+    letterSpacing: -0.2,
   },
-  amenitiesContainer: {
+  locationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginBottom: 10,
+  },
+  locationText: {
+    flex: 1,
+    fontSize: 12.5,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  specsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-    marginBottom: 10,
+    marginBottom: 12,
   },
-  amenityPill: {
+  specPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F4F7FB',
     borderWidth: 1,
     borderColor: '#E2E8F0',
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 4,
     borderRadius: 8,
   },
-  amenityText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  interestStatusContainer: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 8,
-    padding: 8,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  interestStatusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  statusOpen: {
-    backgroundColor: '#EFF6FF',
-  },
-  statusFollowup: {
-    backgroundColor: '#FEF9C3',
-  },
-  statusConverted: {
-    backgroundColor: '#DCFCE7',
-  },
-  statusClosed: {
-    backgroundColor: '#FEE2E2',
-  },
-  interestStatusText: {
-    fontSize: 11,
+  specText: {
+    fontSize: 11.5,
     fontWeight: '700',
-  },
-  followupNoteText: {
-    fontSize: 11,
-    color: '#64748B',
-    fontStyle: 'italic',
-    marginTop: 4,
+    color: '#1E293B',
   },
   actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginTop: 2,
+    gap: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#EDF2F7',
   },
   viewDetailsBtn: {
     flex: 1,
@@ -675,14 +818,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#111827',
-    paddingVertical: 9,
-    borderRadius: 18,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
+    backgroundColor: '#17365D',
+    paddingVertical: 10,
+    borderRadius: 14,
   },
   viewDetailsBtnText: {
     color: '#FFFFFF',
@@ -690,12 +828,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   iconCircleBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#F8FAFC',
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#FEE2E2',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#FECACA',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -703,7 +841,7 @@ const styles = StyleSheet.create({
   /* Modals */
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
@@ -711,72 +849,27 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 16,
-    shadowColor: '#000',
+    borderRadius: 22,
+    padding: 20,
+    shadowColor: '#0F2440',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.2,
     shadowRadius: 16,
     elevation: 8,
   },
   modalTitle: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '800',
     color: '#0F172A',
-    marginBottom: 12,
-  },
-  filterOptions: {
-    gap: 8,
-  },
-  filterOptionItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  filterOptionItemActive: {
-    backgroundColor: '#730000',
-    borderColor: '#730000',
-  },
-  filterOptionText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#1E293B',
-  },
-  filterOptionTextActive: {
-    color: '#FFFFFF',
-  },
-  optionsList: {
-    gap: 8,
-  },
-  optionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  optionRowDanger: {
-    borderBottomWidth: 0,
-  },
-  optionRowText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#1E293B',
+    marginBottom: 8,
   },
   confirmIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: colors.primaryLight,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: '#EEF4FA',
     borderWidth: 1,
-    borderColor: '#F5D0D0',
+    borderColor: '#DCE5F0',
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'center',
@@ -790,7 +883,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
-    marginBottom: 16,
+    marginBottom: 18,
   },
   confirmBtnRow: {
     flexDirection: 'row',
@@ -800,22 +893,22 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 11,
     borderRadius: 12,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#F4F7FB',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#DCE5F0',
     alignItems: 'center',
     justifyContent: 'center',
   },
   confirmCancelText: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.ink,
+    color: '#17365D',
   },
   confirmRemoveBtn: {
     flex: 1,
     paddingVertical: 11,
     borderRadius: 12,
-    backgroundColor: colors.primary,
+    backgroundColor: '#DC2626',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -823,5 +916,126 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  resultsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  resultsCountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  resultsCountText: {
+    fontWeight: '700',
+    fontSize: 12.5,
+  },
+  exploreMoreChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  exploreMoreChipText: {
+    fontWeight: '700',
+    fontSize: 11,
+  },
+  imageBottomPill: {
+    position: 'absolute',
+    bottom: 10,
+    left: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.7)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    maxWidth: '75%',
+  },
+  imageBottomPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  nbSpecStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+    marginBottom: 10,
+  },
+  nbSpecCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 4,
+  },
+  nbSpecDivider: {
+    width: 1,
+    height: 26,
+    backgroundColor: '#E2E8F0',
+  },
+  nbSpecIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  amenityPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 12,
+  },
+  amenityMiniChip: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  amenityMiniText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+  },
+  amenityMoreText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  skeletonCard: {
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DCE5F0',
+    overflow: 'hidden',
+  },
+  skeletonMedia: {
+    width: '100%',
+    height: 185,
+    backgroundColor: '#E2E8F0',
+  },
+  skeletonBody: {
+    padding: 14,
+    gap: 10,
+  },
+  skeletonLine: {
+    borderRadius: 6,
+    backgroundColor: '#E2E8F0',
+  },
+  skeletonGrid: {
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+    marginTop: 4,
   },
 });

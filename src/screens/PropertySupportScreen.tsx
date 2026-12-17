@@ -54,14 +54,6 @@ const QUICK_ACTIONS = [
     badge: 'FREE INSPECTION',
   },
   {
-    id: 'rent-listings',
-    title: 'Rental Properties',
-    desc: 'Find verified apartments, villas, and residential homes.',
-    route: 'RentListings' as const,
-    icon: 'key' as const,
-    badge: 'MONTHLY RENT',
-  },
-  {
     id: 'lease-listings',
     title: 'Lease Properties',
     desc: 'Explore residential apartments, villas, and long-term leases.',
@@ -104,209 +96,232 @@ export function PropertySupportScreen() {
     openUrl(
       whatsappUrl(
         VERIFIED_WHATSAPP_PHONE,
-        'Hello Santhosh Infinity Infra, I need assistance with a property or construction inquiry.',
+        'Hello InfoNest, I need assistance with a property or construction inquiry.',
       ),
     );
   };
 
   const handleEmail = () => {
-    Linking.openURL(`mailto:${VERIFIED_EMAIL}?subject=${encodeURIComponent('SIIPL Property & Support Enquiry')}`).catch(() => { });
+    Linking.openURL(`mailto:${VERIFIED_EMAIL}?subject=${encodeURIComponent('InfoNest Property & Support Enquiry')}`).catch(() => { });
   };
 
   return (
-    <Screen keyboardAware={false}>
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + spacing.xs, spacing.sm) }]}>
+    <View style={styles.screenRoot}>
+      {/* InfoNest Navy Concierge Header */}
+      <View style={[styles.header, { paddingTop: Math.max(insets.top + spacing.xs, 22) }]}>
         <View style={styles.brandRow}>
           <View style={styles.brandDot} />
-          <AppText variant="caption" color={colors.primary} style={styles.brandSubtitle}>
-            CUSTOMER CONCIERGE & SUPPORT
+          <AppText variant="caption" color="#940106" style={styles.brandSubtitle}>
+            INFONEST CONCIERGE DESK
           </AppText>
         </View>
-        <AppText variant="h2" color={colors.ink} style={styles.headerTitle}>
+        <AppText variant="h2" color="#0F172A" style={styles.headerTitle}>
           Support & Assistance
         </AppText>
-        <AppText variant="body" color={colors.muted} style={styles.headerSubtitle}>
-          Direct connection to Santhosh Infinity Infra real estate advisors, engineering desks, and property managers.
+        <AppText variant="caption" color="#64748B" style={styles.headerSubtitle}>
+          Mon–Sat · 9:00 AM – 7:00 PM IST · Advisors & field engineers ready to help
         </AppText>
       </View>
 
-      {/* 1. Direct Contact Channels Card */}
-      <Card style={styles.contactCard}>
-        <View style={styles.contactCardHeader}>
-          <View style={styles.headerIconWrap}>
-            <Icon name="phone" size={18} color={colors.primary} />
+      <Screen
+        keyboardAware={false}
+        padded={false}
+        contentContainerStyle={{ paddingHorizontal: spacing.md, paddingTop: spacing.md, backgroundColor: '#F4F7FB' }}>
+        {/* 1. Direct Contact Channels Dock */}
+        <Card style={styles.contactCard}>
+          <View style={styles.contactCardHeader}>
+            <View style={styles.headerIconWrap}>
+              <Icon name="headphones" size={18} color="#17365D" />
+            </View>
+            <View style={styles.headerTitleWrap}>
+              <AppText variant="subheading" color="#0F172A" style={styles.cardTitle}>
+                Talk to Us Directly
+              </AppText>
+              <AppText variant="caption" color="#64748B">
+                Instant phone, WhatsApp, or official email support
+              </AppText>
+            </View>
           </View>
-          <View style={styles.headerTitleWrap}>
-            <AppText variant="subheading" color={colors.ink} style={styles.cardTitle}>
-              Direct Assistance Channels
-            </AppText>
-            <AppText variant="caption" color={colors.muted}>
-              Mon–Sat • 9:00 AM – 7:00 PM IST
-            </AppText>
-          </View>
-        </View>
 
-        <View style={styles.contactButtonsRow}>
-          {/* Call Button */}
-          <Pressable
-            style={styles.contactChannelBtn}
-            onPress={handleCall}
-            accessibilityRole="button"
-            accessibilityLabel={`Call ${VERIFIED_SUPPORT_PHONE}`}>
-            <View style={[styles.channelIconWrap, { backgroundColor: colors.primaryLight }]}>
-              <Icon name="phone" size={18} color={colors.primary} />
-            </View>
-            <AppText variant="label" color={colors.ink} style={styles.channelLabel}>
-              Call Us
-            </AppText>
-            <AppText variant="caption" color={colors.muted} style={styles.channelSub}>
-              {VERIFIED_SUPPORT_PHONE}
-            </AppText>
-          </Pressable>
-
-          {/* WhatsApp Button */}
-          <Pressable
-            style={styles.contactChannelBtn}
-            onPress={handleWhatsApp}
-            accessibilityRole="button"
-            accessibilityLabel="Chat on WhatsApp">
-            <View style={[styles.channelIconWrap, styles.whatsappIconWrap]}>
-              <Icon name="whatsapp" size={18} color={colors.success} />
-            </View>
-            <AppText variant="label" color={colors.ink} style={styles.channelLabel}>
-              WhatsApp
-            </AppText>
-            <AppText variant="caption" color={colors.muted} style={styles.channelSub}>
-              Instant Chat
-            </AppText>
-          </Pressable>
-
-          {/* Email Button */}
-          <Pressable
-            style={styles.contactChannelBtn}
-            onPress={handleEmail}
-            accessibilityRole="button"
-            accessibilityLabel={`Send email to ${VERIFIED_EMAIL}`}>
-            <View style={[styles.channelIconWrap, { backgroundColor: colors.softBg }]}>
-              <Icon name="mail" size={18} color={colors.ink} />
-            </View>
-            <AppText variant="label" color={colors.ink} style={styles.channelLabel}>
-              Email Us
-            </AppText>
-            <AppText variant="caption" color={colors.muted} style={styles.channelSub}>
-              Official Desk
-            </AppText>
-          </Pressable>
-        </View>
-      </Card>
-
-      {/* 2. Self-Service & Intake Actions */}
-      <View style={styles.sectionHeaderRow}>
-        <AppText variant="label" color={colors.primary} style={styles.sectionEyebrow}>
-          SELF-SERVICE & BOOKINGS
-        </AppText>
-      </View>
-
-      <View style={styles.actionGrid}>
-        {QUICK_ACTIONS.map(action => (
-          <Card
-            key={action.id}
-            style={styles.actionCard}
-            onPress={() => nav.navigate(action.route)}
-            accessibilityRole="button"
-            accessibilityLabel={`${action.title}: ${action.desc}`}>
-            <View style={styles.actionCardTop}>
-              <View style={styles.actionIconCircle}>
-                <Icon name={action.icon} size={20} color={colors.primary} />
+          <View style={styles.contactButtonsRow}>
+            <Pressable
+              style={styles.contactChannelBtn}
+              onPress={handleCall}
+              accessibilityRole="button"
+              accessibilityLabel={`Call ${VERIFIED_SUPPORT_PHONE}`}>
+              <View style={[styles.channelIconWrap, { backgroundColor: '#EEF4FA' }]}>
+                <Icon name="phone" size={18} color="#17365D" />
               </View>
-              <View style={styles.actionBadgePill}>
-                <AppText variant="caption" color={colors.primary} style={styles.actionBadgeText}>
-                  {action.badge}
+              <AppText variant="label" color="#0F172A" style={styles.channelLabel}>
+                Call Desk
+              </AppText>
+              <AppText variant="caption" color="#64748B" style={styles.channelSub} numberOfLines={1}>
+                Voice Support
+              </AppText>
+            </Pressable>
+
+            <Pressable
+              style={[styles.contactChannelBtn, styles.whatsappChannelBtn]}
+              onPress={handleWhatsApp}
+              accessibilityRole="button"
+              accessibilityLabel="Chat on WhatsApp">
+              <View style={[styles.channelIconWrap, styles.whatsappIconWrap]}>
+                <Icon name="whatsapp" size={18} color="#940106" />
+              </View>
+              <AppText variant="label" color="#0F172A" style={styles.channelLabel}>
+                WhatsApp
+              </AppText>
+              <AppText variant="caption" color="#940106" style={styles.channelSub} numberOfLines={1}>
+                Live Chat
+              </AppText>
+            </Pressable>
+
+            <Pressable
+              style={styles.contactChannelBtn}
+              onPress={handleEmail}
+              accessibilityRole="button"
+              accessibilityLabel={`Send email to ${VERIFIED_EMAIL}`}>
+              <View style={[styles.channelIconWrap, { backgroundColor: '#EEF4FA' }]}>
+                <Icon name="mail" size={18} color="#17365D" />
+              </View>
+              <AppText variant="label" color="#0F172A" style={styles.channelLabel}>
+                Email
+              </AppText>
+              <AppText variant="caption" color="#64748B" style={styles.channelSub} numberOfLines={1}>
+                24h Reply
+              </AppText>
+            </Pressable>
+          </View>
+        </Card>
+
+        {/* 2. Self-Service 2-Column Tiles */}
+        <View style={styles.sectionHeaderRow}>
+          <View style={styles.sectionBar} />
+          <AppText variant="h3" color="#0F172A" style={styles.sectionTitle}>
+            Self-Service & Bookings
+          </AppText>
+        </View>
+
+        <View style={styles.actionGrid}>
+          {QUICK_ACTIONS.map((action, idx) => {
+            const isFullWidth = idx === QUICK_ACTIONS.length - 1 && QUICK_ACTIONS.length % 2 === 1;
+            const isTeal = idx % 2 === 1;
+            return (
+              <Card
+                key={action.id}
+                style={[styles.actionCard, isFullWidth && styles.actionCardFull]}
+                onPress={() => nav.navigate(action.route)}
+                accessibilityRole="button"
+                accessibilityLabel={`${action.title}: ${action.desc}`}>
+                <View style={styles.actionCardTop}>
+                  <View style={[styles.actionIconCircle, { backgroundColor: isTeal ? '#FDF2F2' : '#EEF4FA' }]}>
+                    <Icon name={action.icon} size={19} color={isTeal ? '#940106' : '#17365D'} />
+                  </View>
+                  <View style={[styles.actionBadgePill, { backgroundColor: isTeal ? '#FDF2F2' : '#EEF4FA' }]}>
+                    <AppText
+                      variant="caption"
+                      color={isTeal ? '#940106' : '#17365D'}
+                      style={styles.actionBadgeText}
+                      numberOfLines={1}>
+                      {action.badge}
+                    </AppText>
+                  </View>
+                </View>
+                <AppText variant="label" color="#0F172A" style={styles.actionTitle} numberOfLines={2}>
+                  {action.title}
+                </AppText>
+                <AppText variant="caption" color="#64748B" style={styles.actionDesc} numberOfLines={2}>
+                  {action.desc}
+                </AppText>
+                <View style={styles.actionArrowRow}>
+                  <AppText variant="caption" color={isTeal ? '#940106' : '#17365D'} style={styles.actionLinkText}>
+                    Open
+                  </AppText>
+                  <Icon name="arrowRight" size={13} color={isTeal ? '#940106' : '#17365D'} />
+                </View>
+              </Card>
+            );
+          })}
+        </View>
+
+        {/* 3. Regional Office Hubs */}
+        <View style={styles.sectionHeaderRow}>
+          <View style={styles.sectionBar} />
+          <AppText variant="h3" color="#0F172A" style={styles.sectionTitle}>
+            Regional Offices
+          </AppText>
+        </View>
+
+        <Card
+          style={styles.officeCard}
+          onPress={() => nav.navigate('Contact')}
+          accessibilityRole="button"
+          accessibilityLabel="View Bengaluru and Coimbatore Regional Offices">
+          <View style={styles.officeRow}>
+            <View style={styles.officeIconCircle}>
+              <Icon name="mapPin" size={21} color="#17365D" />
+            </View>
+            <View style={styles.officeTextCol}>
+              <AppText variant="label" color="#0F172A" style={styles.officeHeading}>
+                Bengaluru & Coimbatore Offices
+              </AppText>
+              <AppText variant="caption" color="#64748B" style={styles.officeSub}>
+                Hennur Main Road, Bengaluru & Mettupalayam Road, Coimbatore
+              </AppText>
+            </View>
+            <Icon name="chevronRight" size={18} color="#64748B" />
+          </View>
+        </Card>
+
+        {/* 4. Trust, Legal & Compliance */}
+        <View style={styles.sectionHeaderRow}>
+          <View style={styles.sectionBar} />
+          <AppText variant="h3" color="#0F172A" style={styles.sectionTitle}>
+            Legal & Policies
+          </AppText>
+        </View>
+
+        <Card style={styles.complianceCard}>
+          {COMPLIANCE_DOCS.map((doc, idx) => (
+            <Pressable
+              key={doc.id}
+              style={[styles.complianceRow, idx < COMPLIANCE_DOCS.length - 1 && styles.complianceBorder]}
+              onPress={() => nav.navigate('Legal', { doc: doc.doc })}
+              accessibilityRole="button"
+              accessibilityLabel={doc.title}>
+              <View style={styles.complianceIconWrap}>
+                <Icon name="shield" size={15} color="#17365D" />
+              </View>
+              <View style={styles.complianceTextCol}>
+                <AppText variant="label" color="#0F172A" style={{ fontWeight: '700' }}>
+                  {doc.title}
+                </AppText>
+                <AppText variant="caption" color="#64748B" style={styles.complianceDesc}>
+                  {doc.desc}
                 </AppText>
               </View>
-            </View>
-            <AppText variant="subheading" color={colors.ink} style={styles.actionTitle}>
-              {action.title}
-            </AppText>
-            <AppText variant="caption" color={colors.body} style={styles.actionDesc}>
-              {action.desc}
-            </AppText>
-            <View style={styles.actionArrowRow}>
-              <AppText variant="label" color={colors.primary} style={styles.actionLinkText}>
-                Open
-              </AppText>
-              <Icon name="chevronRight" size={14} color={colors.primary} />
-            </View>
-          </Card>
-        ))}
-      </View>
+              <Icon name="chevronRight" size={16} color="#64748B" />
+            </Pressable>
+          ))}
+        </Card>
 
-      {/* 3. Regional Office Hubs */}
-      <View style={styles.sectionHeaderRow}>
-        <AppText variant="label" color={colors.primary} style={styles.sectionEyebrow}>
-          PHYSICAL REGIONAL OFFICES
-        </AppText>
-      </View>
-
-      <Card
-        style={styles.officeCard}
-        onPress={() => nav.navigate('Contact')}
-        accessibilityRole="button"
-        accessibilityLabel="View Bengaluru and Coimbatore Regional Offices">
-        <View style={styles.officeRow}>
-          <View style={styles.officeIconCircle}>
-            <Icon name="mapPin" size={22} color={colors.primary} />
-          </View>
-          <View style={styles.officeTextCol}>
-            <AppText variant="label" color={colors.ink} style={styles.officeHeading}>
-              Bengaluru & Coimbatore Offices
-            </AppText>
-            <AppText variant="caption" color={colors.body} style={styles.officeSub}>
-              Head office at Hennur Main Road, Bengaluru and regional branch at Mettupalayam Road, Coimbatore.
-            </AppText>
-          </View>
-          <Icon name="chevronRight" size={18} color={colors.muted} />
-        </View>
-      </Card>
-
-      {/* 4. Trust, Legal & Compliance */}
-      <View style={styles.sectionHeaderRow}>
-        <AppText variant="label" color={colors.primary} style={styles.sectionEyebrow}>
-          LEGAL POLICIES & COMPLIANCE
-        </AppText>
-      </View>
-
-      <Card style={styles.complianceCard}>
-        {COMPLIANCE_DOCS.map((doc, idx) => (
-          <Pressable
-            key={doc.id}
-            style={[styles.complianceRow, idx < COMPLIANCE_DOCS.length - 1 && styles.complianceBorder]}
-            onPress={() => nav.navigate('Legal', { doc: doc.doc })}
-            accessibilityRole="button"
-            accessibilityLabel={doc.title}>
-            <View style={styles.complianceTextCol}>
-              <AppText variant="label" color={colors.ink}>
-                {doc.title}
-              </AppText>
-              <AppText variant="caption" color={colors.muted} style={styles.complianceDesc}>
-                {doc.desc}
-              </AppText>
-            </View>
-            <Icon name="chevronRight" size={16} color={colors.muted} />
-          </Pressable>
-        ))}
-      </Card>
-
-      <View style={[styles.bottomSpacing, { height: Math.max(insets.bottom, 12) + 85 }]} />
-    </Screen>
+        <View style={{ height: Math.max(insets.bottom, 12) + 88 }} />
+      </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screenRoot: {
+    flex: 1,
+    backgroundColor: '#F4F7FB',
+  },
   header: {
-    marginBottom: spacing.lg,
-    paddingTop: spacing.xs,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
   },
   brandRow: {
     flexDirection: 'row',
@@ -315,46 +330,48 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   brandDot: {
-    width: 6,
-    height: 6,
+    width: 7,
+    height: 7,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    backgroundColor: '#940106',
   },
   brandSubtitle: {
     fontWeight: '800',
-    letterSpacing: 0.8,
+    letterSpacing: 0.9,
     fontSize: 10,
   },
   headerTitle: {
-    marginBottom: 4,
+    fontWeight: '900',
+    marginBottom: 2,
   },
   headerSubtitle: {
-    lineHeight: 18,
-    fontSize: 12.5,
+    lineHeight: 17,
+    fontSize: 12,
   },
   cardTitle: {
-    fontWeight: '700',
+    fontWeight: '800',
+    fontSize: 15,
   },
   contactCard: {
-    marginBottom: spacing.xl,
-    padding: spacing.lg,
+    marginBottom: spacing.lg,
+    padding: spacing.md,
     backgroundColor: colors.white,
-    borderRadius: radius.xl,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#DCE5F0',
     ...shadow.card,
   },
   contactCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
   },
   headerIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.primaryLight,
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    backgroundColor: '#EEF4FA',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -363,121 +380,141 @@ const styles = StyleSheet.create({
   },
   contactButtonsRow: {
     flexDirection: 'row',
-    gap: spacing.sm,
+    gap: 8,
   },
   contactChannelBtn: {
     flex: 1,
     alignItems: 'center',
-    backgroundColor: colors.softBg,
-    borderRadius: radius.lg,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.xs,
+    backgroundColor: '#F4F7FB',
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#DCE5F0',
+  },
+  whatsappChannelBtn: {
+    backgroundColor: '#F2FBF8',
+    borderColor: '#CBEAE3',
   },
   channelIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 6,
   },
   whatsappIconWrap: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
   },
   channelLabel: {
-    fontWeight: '700',
+    fontWeight: '800',
     fontSize: 12,
   },
   channelSub: {
     fontSize: 10,
     marginTop: 2,
     textAlign: 'center',
+    fontWeight: '600',
   },
   sectionHeaderRow: {
-    marginBottom: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
   },
-  sectionEyebrow: {
-    fontSize: 11,
+  sectionBar: {
+    width: 4,
+    height: 18,
+    borderRadius: 2,
+    backgroundColor: '#940106',
+  },
+  sectionTitle: {
+    fontSize: 16,
     fontWeight: '800',
-    letterSpacing: 0.8,
   },
   actionGrid: {
-    gap: spacing.md,
-    marginBottom: spacing.xl,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 12,
+    marginBottom: spacing.lg,
   },
   actionCard: {
-    padding: spacing.lg,
+    width: '48.2%',
+    padding: 14,
     backgroundColor: colors.white,
-    borderRadius: radius.xl,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#DCE5F0',
     ...shadow.card,
+  },
+  actionCardFull: {
+    width: '100%',
   },
   actionCardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.xs,
+    marginBottom: 10,
+    gap: 6,
   },
   actionIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.primaryLight,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
   actionBadgePill: {
-    backgroundColor: colors.primaryLight,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: radius.pill,
+    maxWidth: '58%',
   },
   actionBadgeText: {
     fontSize: 9,
     fontWeight: '800',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   actionTitle: {
-    fontWeight: '700',
-    marginTop: spacing.xs,
-    marginBottom: 4,
+    fontWeight: '800',
+    fontSize: 13.5,
+    marginBottom: 3,
   },
   actionDesc: {
-    lineHeight: 18,
-    fontSize: 12,
-    marginBottom: spacing.sm,
+    lineHeight: 16,
+    fontSize: 11.5,
+    marginBottom: 10,
   },
   actionArrowRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 4,
   },
   actionLinkText: {
-    fontWeight: '700',
-    fontSize: 12,
+    fontWeight: '800',
+    fontSize: 11.5,
   },
   officeCard: {
-    marginBottom: spacing.xl,
-    padding: spacing.md,
+    marginBottom: spacing.lg,
+    padding: 14,
     backgroundColor: colors.white,
-    borderRadius: radius.xl,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#DCE5F0',
     ...shadow.card,
   },
   officeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.md,
+    gap: 12,
   },
   officeIconCircle: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primaryLight,
+    borderRadius: 14,
+    backgroundColor: '#EEF4FA',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -485,41 +522,47 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   officeHeading: {
-    fontWeight: '700',
+    fontWeight: '800',
     marginBottom: 2,
   },
   officeSub: {
-    lineHeight: 18,
-    fontSize: 11,
+    lineHeight: 17,
+    fontSize: 11.5,
   },
   complianceCard: {
-    marginBottom: spacing.xxl,
-    padding: spacing.md,
+    marginBottom: spacing.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
     backgroundColor: colors.white,
-    borderRadius: radius.xl,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#DCE5F0',
     ...shadow.card,
   },
   complianceRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: spacing.md,
+    paddingVertical: 12,
+    gap: 10,
   },
   complianceBorder: {
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    borderBottomColor: '#EDF2F7',
+  },
+  complianceIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: '#EEF4FA',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   complianceTextCol: {
     flex: 1,
-    paddingRight: spacing.sm,
   },
   complianceDesc: {
     fontSize: 11,
     marginTop: 2,
-  },
-  bottomSpacing: {
-    height: spacing.xxl,
   },
 });

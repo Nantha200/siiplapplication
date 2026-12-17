@@ -1,10 +1,11 @@
 import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import { DefaultTheme, NavigationContainer, Theme } from '@react-navigation/native';
+import { DefaultTheme, LinkingOptions, NavigationContainer, Theme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { colors } from '../theme';
 import type { RootScreenName, RootStackParamList } from '../types/navigation';
 import { restorePersistedSession, sessionStore } from '../api/auth';
+import { getRoleLandingRoute, normalizeUserRole } from '../utils/pmsAccess';
 import { headerOptions } from './options';
 import { SCREENS } from './routes';
 import { TabNavigator } from './TabNavigator';
@@ -22,6 +23,52 @@ const theme: Theme = {
     text: colors.ink,
     border: colors.border,
     notification: colors.primary,
+  },
+};
+
+const linking: LinkingOptions<RootStackParamList> = {
+  prefixes: [
+    'siipl://',
+    'https://pms.santhoshinfinityinfra.com',
+    'https://santhoshinfinityinfra.com',
+  ],
+  config: {
+    screens: {
+      MyTenancy: {
+        path: 'tenant-application-invitations/:action?',
+        parse: {
+          invitationToken: (token: string) => token,
+          token: (token: string) => token,
+        },
+        stringify: {
+          invitationToken: (token: string) => token,
+        },
+      },
+    },
+  },
+  getStateFromPath: (path, options) => {
+    const [cleanPath, queryString = ''] = path.split('?');
+    if (
+      cleanPath.includes('tenant-application-invitations') ||
+      cleanPath.includes('my-tenancy')
+    ) {
+      const params: Record<string, string> = {};
+      queryString.split('&').forEach(pair => {
+        if (!pair) return;
+        const [rawKey, rawVal = ''] = pair.split('=');
+        const key = decodeURIComponent(rawKey);
+        const val = decodeURIComponent(rawVal.replace(/\+/g, ' '));
+        if (key === 'token' || key === 'invitationToken') {
+          params.invitationToken = val;
+        } else if (key === 'invitationId') {
+          params.invitationId = val;
+        }
+      });
+      return {
+        routes: [{ name: 'MyTenancy', params }],
+      };
+    }
+    return undefined;
   },
 };
 
@@ -55,16 +102,13 @@ export function RootNavigator() {
   }
 
   const names = Object.keys(SCREENS) as RootScreenName[];
-  const initialRoute = session?.user.role === 'ADMIN'
-    ? 'PmsAdminTabs'
-    : session?.user.role === 'STAFF'
-      ? 'PmsStaffTabs'
-      : session
-        ? 'Tabs'
-        : 'Onboarding';
+  const normalizedRole = normalizeUserRole(session?.user);
+  const initialRoute = session
+    ? getRoleLandingRoute(normalizedRole).name
+    : 'Onboarding';
 
   return (
-    <NavigationContainer theme={theme}>
+    <NavigationContainer theme={theme} linking={linking}>
       <Stack.Navigator
         initialRouteName={initialRoute}
         screenOptions={{ ...headerOptions, headerBackTitle: 'Back' }}>

@@ -25,11 +25,12 @@ const API_ORIGINS: Record<AppEnvName, string> = {
 };
 
 /**
- * Multipart field name the backend expects for media uploads.
- * Both /api/rent/submissions/{propertyId}/upload-media and /api/lease/submissions/{propertyId}/upload-media expect 'file'.
+ * Multipart field names used by the property media and rental / lease upload APIs.
+ * POST /api/properties/{propertyId}/media expects 'media'; rental and lease
+ * submission uploads expect 'file'.
  */
 export type MediaUploadField = 'media' | 'file' | null;
-const PROPERTY_MEDIA_UPLOAD_FIELD = 'file' as MediaUploadField;
+const PROPERTY_MEDIA_UPLOAD_FIELD = 'media' as MediaUploadField;
 
 export const ENV = {
   name: ENV_NAME,

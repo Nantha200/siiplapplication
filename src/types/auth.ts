@@ -1,4 +1,15 @@
-export type UserRole = 'CUSTOMER' | 'OWNER' | 'ADMIN' | 'STAFF';
+export type CompanyPropertyRole =
+  | 'COMPANY_FIELD_OFFICER'
+  | 'COMPANY_REAL_ESTATE_AGENT'
+  | 'COMPANY_COMPLIANCE_OFFICER';
+
+export type UserRole =
+  | 'CUSTOMER'
+  | 'OWNER'
+  | 'ADMIN'
+  | 'PMS_ADMIN'
+  | 'STAFF'
+  | CompanyPropertyRole;
 
 export interface UserProfile {
   id: number | string;
@@ -22,7 +33,7 @@ export interface AuthSession {
 export interface LoginRequest {
   email: string;
   password: string;
-  expectedRole?: 'CUSTOMER' | 'OWNER' | 'ADMIN' | 'STAFF';
+  expectedRole?: 'CUSTOMER' | 'OWNER' | 'ADMIN' | 'STAFF' | CompanyPropertyRole;
 }
 
 export interface LoginResponse {

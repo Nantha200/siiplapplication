@@ -147,16 +147,18 @@ export function PropertyVisitFeedbackModal({
       transparent
       animationType="fade"
       onRequestClose={handleClose}>
-      <Pressable
-        style={styles.overlay}
-        onPress={() => {
-          Keyboard.dismiss();
-          handleClose();
-        }}>
+      <View style={styles.overlay}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={() => {
+            Keyboard.dismiss();
+            handleClose();
+          }}
+        />
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.keyboardAvoidingWrap}>
-          <Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
+          <View style={styles.sheet}>
             {/* Header */}
             <View style={styles.headerRow}>
               <View style={styles.titleWrap}>
@@ -317,9 +319,9 @@ export function PropertyVisitFeedbackModal({
                 </Pressable>
               </ScrollView>
             )}
-          </Pressable>
+          </View>
         </KeyboardAvoidingView>
-      </Pressable>
+      </View>
     </Modal>
   );
 }
@@ -503,7 +505,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: radius.pill,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,

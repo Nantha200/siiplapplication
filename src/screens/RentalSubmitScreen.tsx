@@ -341,7 +341,7 @@ export function RentalSubmitScreen() {
           <AppText variant="h2" color={colors.primary} align="center">
             Submitted Successfully!
           </AppText>
-          <AppText variant="label" color="#166534" align="center" style={{ marginTop: 4, fontWeight: '700' }}>
+          <AppText variant="label" color="#940106" align="center" style={{ marginTop: 4, fontWeight: '700' }}>
             Property Submitted Successfully!
           </AppText>
           <AppText color={colors.body} align="center" style={styles.successSub}>
@@ -1069,7 +1069,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#FDF2F2',
+    backgroundColor: '#EEF4FA',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1148,7 +1148,7 @@ const styles = StyleSheet.create({
     width: 54,
     height: 54,
     borderRadius: 27,
-    backgroundColor: '#FDF2F2',
+    backgroundColor: '#EEF4FA',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 4,

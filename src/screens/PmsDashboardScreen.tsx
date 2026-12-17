@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Image,
   ImageBackground,
   Pressable,
   RefreshControl,
@@ -30,13 +29,14 @@ import {
   EmptyView,
   ErrorView,
   Icon,
+  InfoNestBrand,
   NetworkBanner,
   Screen,
 } from '../components';
 import { useAsync } from '../hooks/useAsync';
 import type { RootStackParamList } from '../types/navigation';
 import type { IconName } from '../components/Icon';
-import { hasPmsRole } from '../utils/pmsAccess';
+import { canAccessAdminScreen, hasPmsRole, normalizeUserRole } from '../utils/pmsAccess';
 import { pmsAdminColors } from '../theme/pmsAdminColors';
 import { getOnboardingStage, isPaymentCleared } from './AdminScreens';
 import { pmsVisitNotificationBus } from '../utils/pmsVisitNotificationBus';
@@ -49,7 +49,7 @@ const palette = {
   background: '#F5F7FB',
   text: '#172B4D',
   muted: '#718096',
-  success: '#16A36A',
+  success: '#940106',
   warning: '#E6A23C',
   danger: '#DC4C4C',
   border: '#E7ECF3',
@@ -286,27 +286,23 @@ function DashboardHeader({
         compact && styles.brandRowCompact,
         extraCompact && styles.brandRowExtraCompact,
       ]}>
-        <Image
-          source={require('../assets/logo.png')}
-          style={[
-            styles.logo,
-            compact && styles.logoCompact,
-            extraCompact && styles.logoExtraCompact,
-          ]}
-          resizeMode="contain"
-        />
         <View style={styles.headerCopy}>
-          {!extraCompact ? (
+          {/* {!extraCompact ? (
             <AppText variant="caption" color={palette.muted} numberOfLines={1}>
-              SIIPL PROPERTY MANAGEMENT
+              INFONEST PROPERTY MANAGEMENT
             </AppText>
+          ) : null} */}
+          <InfoNestBrand size={compact ? 30 : 36} />
+          {title !== 'Admin' ? (
+            <>
+              <AppText variant={compact ? 'h3' : 'h2'} color={palette.text} numberOfLines={1}>
+                {title} Dashboard
+              </AppText>
+              <AppText variant="body" color={palette.muted} numberOfLines={1}>
+                {user?.name || 'Staff member'}
+              </AppText>
+            </>
           ) : null}
-          <AppText variant={compact ? 'h3' : 'h2'} color={palette.text} numberOfLines={1}>
-            {title} Dashboard
-          </AppText>
-          <AppText variant="body" color={palette.muted} numberOfLines={1}>
-            {user?.name || (title === 'Admin' ? 'Administrator' : 'Staff member')}
-          </AppText>
         </View>
         <Card
           onPress={onNotifications}
@@ -380,7 +376,7 @@ function RecordsCard({
         ) : !records && loading ? (
           <AppText variant="caption" color={palette.muted}>Loading…</AppText>
         ) : !records ? (
-          <AppText variant="caption" color={palette.muted}>Not available from the server.</AppText>
+          <EmptyView title={emptyTitle} />
         ) : records.length === 0 ? (
           <EmptyView title={emptyTitle} />
         ) : records.slice(0, 4).map((record, index) => {
@@ -467,7 +463,7 @@ function PipelineStep({
         ]}>
           <AppText
             variant="caption"
-            color={activeCount > 0 ? '#166534' : palette.navy}
+            color={activeCount > 0 ? '#940106' : palette.navy}
             style={styles.pipelineCount}>
             {value === null ? '…' : `${activeCount} Active`}
           </AppText>
@@ -497,7 +493,18 @@ function HubLink({ label, onPress }: { label: string; onPress: () => void }) {
 function RoleDashboard({ staff = false }: { staff?: boolean }) {
   const navigation = useNavigation<RootNav>();
   const user = sessionStore.getUser();
-  const allowed = hasPmsRole(user?.role, staff ? 'STAFF' : 'ADMIN');
+  const role = normalizeUserRole(user);
+  const isAgent = role === 'COMPANY_REAL_ESTATE_AGENT';
+  const isCompliance = role === 'COMPANY_COMPLIANCE_OFFICER';
+  const canViewFollowups = !isAgent && !isCompliance;
+  const canViewVisitsWidget =
+    role === 'ADMIN' ||
+    role === 'PMS_ADMIN' ||
+    role === 'STAFF' ||
+    isCompliance;
+  const allowed = staff
+    ? hasPmsRole(user?.role, 'STAFF')
+    : role === 'ADMIN' || role === 'PMS_ADMIN';
   const [unreadNotificationCount, setUnreadNotificationCount] = useState<number | null>(null);
   const [partialDashboard, setPartialDashboard] = useState(createEmptyDashboardData);
   const dashboardRequestId = useRef(0);
@@ -730,22 +737,50 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
       return date && date.slice(0, 10) >= localDateKey() &&
         !['CANCELLED', 'COMPLETED'].includes(status);
     }).length ?? null;
-  const quickActions = staff
-    ? [
-      { label: 'My Follow-ups', icon: 'clock' as const, screen: 'StaffFollowupsTab' },
-      { label: 'Visits', icon: 'calendar' as const, screen: 'StaffVisitsTab' },
-      { label: 'Properties', icon: 'building' as const, screen: 'StaffPropertiesTab' },
-      { label: 'Profile', icon: 'user' as const, screen: 'StaffProfileTab' },
-    ]
-    : [
-      { label: 'Properties', icon: 'building' as const, screen: 'AdminProperties' },
-      { label: 'Rentals', icon: 'propertyRent' as const, screen: 'AdminRent' },
-      { label: 'Leases', icon: 'fileText' as const, screen: 'AdminLease' },
-      { label: 'Leads', icon: 'users' as const, screen: 'AdminInterests' },
-      { label: 'Visits', icon: 'calendar' as const, screen: 'AdminVisits' },
-      { label: 'Add Staff', icon: 'user' as const, screen: 'AdminStaff' },
-      { label: 'Applications', icon: 'layers' as const, screen: 'AdminApplications' },
-    ];
+  const staffQuickActions: Array<{
+    label: string;
+    icon: IconName;
+    screen: string;
+    navigateRoot?: boolean;
+  }> = [
+    ...(canViewFollowups
+      ? [{ label: 'My Follow-ups', icon: 'clock' as const, screen: 'StaffFollowupsTab' }]
+      : []),
+    ...(canViewVisitsWidget
+      ? [{ label: 'Visits', icon: 'calendar' as const, screen: 'StaffVisitsTab' }]
+      : []),
+    { label: 'Properties', icon: 'building' as const, screen: 'StaffPropertiesTab' },
+    ...(isAgent && canAccessAdminScreen(role, 'AdminEnquiries')
+      ? [{ label: 'Enquiries', icon: 'mail' as const, screen: 'StaffEnquiriesTab' }]
+      : []),
+    ...(isAgent && canAccessAdminScreen(role, 'AdminStaff')
+      ? [{ label: 'Staff', icon: 'users' as const, screen: 'AdminStaff', navigateRoot: true }]
+      : []),
+    { label: 'Profile', icon: 'user' as const, screen: 'StaffProfileTab' },
+  ];
+
+  const quickActions: Array<{
+    label: string;
+    icon: IconName;
+    screen: string;
+    navigateRoot?: boolean;
+  }> = staff
+    ? staffQuickActions
+    : role === 'PMS_ADMIN'
+      ? [
+        { label: 'Properties', icon: 'building' as const, screen: 'AdminProperties' },
+        { label: 'My Follow-ups', icon: 'clock' as const, screen: 'AdminInterests' },
+        { label: 'Visits', icon: 'calendar' as const, screen: 'AdminVisits' },
+        { label: 'Invitations', icon: 'handshake' as const, screen: 'AdminInvitations' },
+        { label: 'Applications', icon: 'layers' as const, screen: 'AdminApplications' },
+      ]
+      : [
+        { label: 'Properties', icon: 'building' as const, screen: 'AdminProperties' },
+        { label: 'Leads', icon: 'users' as const, screen: 'AdminInterests' },
+        { label: 'Visits', icon: 'calendar' as const, screen: 'AdminVisits' },
+        { label: 'Add Staff', icon: 'user' as const, screen: 'AdminStaff' },
+        { label: 'Applications', icon: 'layers' as const, screen: 'AdminApplications' },
+      ];
 
   const handleVisitPress = (record: Record<string, unknown>) => {
     const customerObj = record.customer && typeof record.customer === 'object' ? (record.customer as Record<string, unknown>) : null;
@@ -786,6 +821,7 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
   return (
     <Screen
       padded={false}
+      contentContainerStyle={{ paddingBottom: 24, flexGrow: 1 }}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={reload} tintColor={palette.blue} />}>
       <View style={styles.page}>
         <DashboardHeader
@@ -825,6 +861,20 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
                 imageStyle={styles.adminHeroImage}
                 style={styles.adminHeroBackground}>
                 <View style={styles.adminHeroOverlay}>
+                  <View style={{
+                    alignSelf: 'flex-start',
+                    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(255, 255, 255, 0.3)',
+                    borderRadius: 999,
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                    marginBottom: 8,
+                  }}>
+                    <AppText variant="caption" color="#FFFFFF" style={{ fontSize: 11, fontWeight: '700' }}>
+                      {totalPropertiesCount} Properties · {stageCounts[5] ?? 0} Move-In Ready
+                    </AppText>
+                  </View>
                   <AppText variant="caption" color="#FFFFFF" style={styles.adminHeroDate}>
                     {new Intl.DateTimeFormat(undefined, {
                       weekday: 'long',
@@ -834,7 +884,7 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
                     }).format(new Date())}
                   </AppText>
                   <AppText variant="h2" color="#FFFFFF" style={styles.adminHeroTitle}>
-                    Welcome back, {user?.name || 'Administrator'}
+                    {user?.name ? `Welcome back, ${user.name}` : 'Welcome to InfoNest'}
                   </AppText>
                   <AppText variant="caption" color="#FFFFFF" style={styles.adminHeroSubtitle}>
                     Enterprise Property &amp; Tenant Management Dashboard. Monitor your portfolio and onboarding pipeline.
@@ -849,7 +899,7 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => navigation.navigate('AdminRent', { openCreate: true })}
+                      onPress={() => navigation.navigate('AdminProperties', { openCreate: true })}
                       style={styles.heroSecondaryAction}>
                       <Icon name="plus" size={15} color="#FFFFFF" />
                       <AppText variant="caption" color="#FFFFFF" style={{ fontWeight: '700' }}>Create Property</AppText>
@@ -910,32 +960,23 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
 
           {!staff ? (
             <>
-              {/* 1. Executive KPI Overview */}
+              {/* 1. Exclusive KPI Overview */}
               <View style={styles.kpiSection}>
                 <View style={styles.kpiSectionHeader}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
                     <Icon name="grid" size={16} color={pmsAdminColors.primary} />
                     <AppText variant="h3" color={palette.text} style={{ fontWeight: '800', fontSize: 15 }}>
-                      Executive Overview
+                      Exclusive Overview
                     </AppText>
                   </View>
-                  <Pressable
-                    onPress={reload}
-                    hitSlop={8}
-                    style={styles.liveSyncBadge}>
-                    <View style={styles.liveSyncDot} />
-                    <AppText variant="caption" color="#166534" style={{ fontSize: 11, fontWeight: '700' }}>
-                      Live Synced
-                    </AppText>
-                  </Pressable>
                 </View>
 
                 <View style={styles.kpiGrid}>
-                  {/* KPI 1: Rent Properties */}
+                  {/* KPI 1: Properties */}
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Rent Properties"
-                    onPress={() => navigation.navigate('AdminRent')}
+                    accessibilityLabel="Properties"
+                    onPress={() => navigation.navigate('AdminProperties')}
                     style={styles.kpiCard}>
                     <View style={styles.kpiTopRow}>
                       <View style={[styles.kpiIconWrap, { backgroundColor: '#FDF2F4' }]}>
@@ -944,40 +985,17 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
                       <Icon name="chevronRight" size={14} color="#94A3B8" />
                     </View>
                     <AppText variant="h2" color="#0F172A" style={styles.kpiValue}>
-                      {rentalPropertiesCount}
+                      {totalPropertiesCount}
                     </AppText>
                     <AppText variant="label" color="#0F172A" style={styles.kpiTitle}>
-                      Rent Properties
+                      Properties
                     </AppText>
                     <AppText variant="caption" color="#64748B" style={styles.kpiSubtitle} numberOfLines={1}>
-                      Active Rental Listings
+                      All property listings
                     </AppText>
                   </Pressable>
 
-                  {/* KPI 2: Lease Properties */}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Lease Properties"
-                    onPress={() => navigation.navigate('AdminLease')}
-                    style={styles.kpiCard}>
-                    <View style={styles.kpiTopRow}>
-                      <View style={[styles.kpiIconWrap, { backgroundColor: '#F5F3FF' }]}>
-                        <Icon name="home" size={18} color="#6D28D9" />
-                      </View>
-                      <Icon name="chevronRight" size={14} color="#94A3B8" />
-                    </View>
-                    <AppText variant="h2" color="#0F172A" style={styles.kpiValue}>
-                      {leasePropertiesCount}
-                    </AppText>
-                    <AppText variant="label" color="#0F172A" style={styles.kpiTitle}>
-                      Lease Properties
-                    </AppText>
-                    <AppText variant="caption" color="#64748B" style={styles.kpiSubtitle} numberOfLines={1}>
-                      Active Lease Listings
-                    </AppText>
-                  </Pressable>
-
-                  {/* KPI 3: Customer Enquiries */}
+                  {/* KPI 2: Customer Enquiries */}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Customer Enquiries"
@@ -996,19 +1014,19 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
                       Customer Enquiries
                     </AppText>
                     <AppText variant="caption" color="#64748B" style={styles.kpiSubtitle} numberOfLines={1}>
-                      {leadsCount} Leads · Interest Log
+                      Review customer requests
                     </AppText>
                   </Pressable>
 
-                  {/* KPI 4: Move-In Ready */}
+                  {/* KPI 3: Move-In Ready */}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Move-In Ready"
                     onPress={() => navigation.navigate('AdminMoveIn')}
                     style={styles.kpiCard}>
                     <View style={styles.kpiTopRow}>
-                      <View style={[styles.kpiIconWrap, { backgroundColor: '#ECFDF5' }]}>
-                        <Icon name="key" size={18} color="#059669" />
+                      <View style={[styles.kpiIconWrap, { backgroundColor: '#FDF2F2' }]}>
+                        <Icon name="key" size={18} color="#940106" />
                       </View>
                       <Icon name="chevronRight" size={14} color="#94A3B8" />
                     </View>
@@ -1020,6 +1038,29 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
                     </AppText>
                     <AppText variant="caption" color="#64748B" style={styles.kpiSubtitle} numberOfLines={1}>
                       Key Handover Stage
+                    </AppText>
+                  </Pressable>
+
+                  {/* KPI 4: Property Interest History */}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Property Interested History and Follow-ups"
+                    onPress={() => navigation.navigate('AdminInterests')}
+                    style={styles.kpiCard}>
+                    <View style={styles.kpiTopRow}>
+                      <View style={[styles.kpiIconWrap, { backgroundColor: '#FFF1F2' }]}>
+                        <Icon name="heart" size={18} color="#BE123C" />
+                      </View>
+                      <Icon name="chevronRight" size={14} color="#94A3B8" />
+                    </View>
+                    <AppText variant="h2" color="#0F172A" style={styles.kpiValue}>
+                      {leadsCount}
+                    </AppText>
+                    <AppText variant="label" color="#0F172A" style={styles.kpiTitle} numberOfLines={1}>
+                      Lead Follow-ups
+                    </AppText>
+                    <AppText variant="caption" color="#64748B" style={styles.kpiSubtitle} numberOfLines={1}>
+                      Customer interest &amp; leads
                     </AppText>
                   </Pressable>
                 </View>
@@ -1053,9 +1094,9 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
                     onPress={() => navigation.navigate('AdminKyc')} />
                   <PipelineStep stage={3} title="Agreements" value={stageCounts[3]} icon="edit" tint="#FEF2F2"
                     onPress={() => navigation.navigate('AdminAgreements')} />
-                  <PipelineStep stage={4} title="Payments" value={stageCounts[4]} icon="creditCard" tint="#ECFDF5"
+                  <PipelineStep stage={4} title="Payments" value={stageCounts[4]} icon="creditCard" tint="#FDF2F2"
                     onPress={() => navigation.navigate('AdminPayments')} />
-                  <PipelineStep stage={5} title="Move-In & Keys" value={stageCounts[5]} icon="key" tint="#F0FDF4"
+                  <PipelineStep stage={5} title="Move-In & Keys" value={stageCounts[5]} icon="key" tint="#FDF2F2"
                     onPress={() => navigation.navigate('AdminMoveIn')} />
                 </ScrollView>
               </View>
@@ -1073,15 +1114,13 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
                         Portfolio &amp; Listings
                       </AppText>
                       <AppText variant="caption" color={palette.muted}>
-                        Rental, residential lease &amp; master properties.
+                        Manage the property portfolio.
                       </AppText>
                     </View>
                   </View>
                   <View style={styles.hubLinks}>
-                    <HubLink label={`Rent Listings (${rentalPropertiesCount})`} onPress={() => navigation.navigate('AdminRent')} />
-                    <HubLink label={`Lease Listings (${leasePropertiesCount})`} onPress={() => navigation.navigate('AdminLease')} />
                     <HubLink label={`Master Portfolio (${masterPropertiesCount})`} onPress={() => navigation.navigate('AdminProperties')} />
-                    <HubLink label="+ Add Property" onPress={() => navigation.navigate('AdminRent', { openCreate: true })} />
+                    <HubLink label="+ Add Property" onPress={() => navigation.navigate('AdminProperties', { openCreate: true })} />
                   </View>
                 </View>
 
@@ -1154,7 +1193,7 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
                   key={action.label}
                   label={action.label}
                   icon={action.icon}
-                  onPress={() => staff
+                  onPress={() => staff && !action.navigateRoot
                     ? navigation.navigate('PmsStaffTabs', { screen: action.screen } as never)
                     : navigation.navigate(action.screen as never)}
                 />
@@ -1162,7 +1201,62 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
             </View>
           </View> : null}
 
-          {staff ? (
+          {staff && isAgent ? (
+            <>
+              <View style={styles.section}>
+                <SectionTitle title="Portfolio & Enquiries" />
+                <View style={styles.kpiGrid}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => navigation.navigate('AdminRent')}
+                    style={styles.kpiCard}>
+                    <View style={styles.kpiTopRow}>
+                      <View style={[styles.kpiIconWrap, { backgroundColor: '#FDF2F2' }]}>
+                        <Icon name="building" size={18} color="#940106" />
+                      </View>
+                      <Icon name="chevronRight" size={14} color="#94A3B8" />
+                    </View>
+                    <AppText variant="h2" color="#0F172A" style={styles.kpiValue}>
+                      {rentalPropertiesCount}
+                    </AppText>
+                    <AppText variant="label" color="#0F172A" style={styles.kpiTitle}>
+                      Rent Properties
+                    </AppText>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => navigation.navigate('AdminLease')}
+                    style={styles.kpiCard}>
+                    <View style={styles.kpiTopRow}>
+                      <View style={[styles.kpiIconWrap, { backgroundColor: '#FDF2F2' }]}>
+                        <Icon name="fileText" size={18} color="#940106" />
+                      </View>
+                      <Icon name="chevronRight" size={14} color="#94A3B8" />
+                    </View>
+                    <AppText variant="h2" color="#0F172A" style={styles.kpiValue}>
+                      {leasePropertiesCount}
+                    </AppText>
+                    <AppText variant="label" color="#0F172A" style={styles.kpiTitle}>
+                      Lease Properties
+                    </AppText>
+                  </Pressable>
+                </View>
+              </View>
+
+              <RecordsCard
+                title="Recent customer enquiries"
+                records={recentEnquiries}
+                loading={loading}
+                emptyTitle="No recent customer enquiries"
+                onPress={() => navigation.navigate('AdminEnquiries')}
+                onPressRecord={() => navigation.navigate('AdminEnquiries')}
+                viewAllLabel="View all enquiries"
+              />
+            </>
+          ) : null}
+
+          {staff && canViewFollowups ? (
             <>
               <RecordsCard
                 title="Today's tasks & pending follow-ups"
@@ -1186,19 +1280,21 @@ function RoleDashboard({ staff = false }: { staff?: boolean }) {
             </>
           ) : null}
 
-          <RecordsCard
-            title="Upcoming property visits"
-            records={upcomingVisits}
-            error={dashboard?.errors.find(item => item.startsWith('Visits:') || item.startsWith('Property visits:'))}
-            loading={loading}
-            emptyTitle="No upcoming visits"
-            onPress={() => (navigation as any).navigate(
-              staff ? 'PmsStaffTabs' : 'PmsAdminTabs',
-              { screen: staff ? 'StaffVisitsTab' : 'AdminVisitsTab' },
-            )}
-            onPressRecord={handleVisitPress}
-            viewAllLabel="View all property visits"
-          />
+          {canViewVisitsWidget ? (
+            <RecordsCard
+              title="Upcoming property visits"
+              records={upcomingVisits}
+              error={dashboard?.errors.find(item => item.startsWith('Visits:') || item.startsWith('Property visits:'))}
+              loading={loading}
+              emptyTitle="No upcoming visits"
+              onPress={() => (navigation as any).navigate(
+                staff ? 'PmsStaffTabs' : 'PmsAdminTabs',
+                { screen: staff ? 'StaffVisitsTab' : 'AdminVisitsTab' },
+              )}
+              onPressRecord={handleVisitPress}
+              viewAllLabel="View all property visits"
+            />
+          ) : null}
         </View>
       </View>
     </Screen>
@@ -1246,20 +1342,6 @@ const styles = StyleSheet.create({
   },
   brandRowExtraCompact: {
     gap: 6,
-  },
-  logo: {
-    width: 44,
-    height: 44,
-    marginRight: 12,
-  },
-  logoCompact: {
-    width: 36,
-    height: 36,
-    marginRight: 0,
-  },
-  logoExtraCompact: {
-    width: 32,
-    height: 32,
   },
   headerCopy: {
     flex: 1,
@@ -1315,9 +1397,10 @@ const styles = StyleSheet.create({
     backgroundColor: palette.navy,
   },
   content: {
+    width: '100%',
     paddingHorizontal: 16,
     paddingTop: 16,
-    paddingBottom: 96,
+    paddingBottom: 24,
   },
   welcome: {
     gap: 4,
@@ -1326,19 +1409,23 @@ const styles = StyleSheet.create({
   adminHero: {
     overflow: 'hidden',
     marginBottom: 20,
-    borderRadius: 18,
+    borderRadius: 20,
     backgroundColor: pmsAdminColors.primary,
-    elevation: 3,
+    shadowColor: '#0F2440',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 5,
   },
   adminHeroBackground: {
-    minHeight: 190,
+    minHeight: 184,
   },
   adminHeroImage: {
-    borderRadius: 18,
+    borderRadius: 20,
   },
   adminHeroOverlay: {
     flex: 1,
-    minHeight: 190,
+    minHeight: 184,
     justifyContent: 'center',
     padding: 18,
     backgroundColor: 'rgba(95, 18, 39, 0.78)',
@@ -1346,17 +1433,19 @@ const styles = StyleSheet.create({
   adminHeroDate: {
     alignSelf: 'flex-start',
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 5,
     marginBottom: 10,
-    borderRadius: 14,
+    borderRadius: 99,
     backgroundColor: 'rgba(255,255,255,0.18)',
   },
   adminHeroTitle: {
-    marginBottom: 6,
+    marginBottom: 4,
+    fontWeight: '800',
   },
   adminHeroSubtitle: {
     maxWidth: 430,
-    lineHeight: 19,
+    lineHeight: 18,
+    opacity: 0.9,
   },
   heroActions: {
     flexDirection: 'row',
@@ -1365,25 +1454,25 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   heroPrimaryAction: {
-    minHeight: 42,
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    paddingHorizontal: 12,
-    borderRadius: 12,
+    paddingHorizontal: 14,
+    borderRadius: 99,
     backgroundColor: '#FFFFFF',
   },
   heroSecondaryAction: {
-    minHeight: 42,
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.7)',
-    borderRadius: 12,
+    borderRadius: 99,
     backgroundColor: 'rgba(95, 18, 39, 0.4)',
   },
   kpiSection: {
@@ -1397,23 +1486,6 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     paddingHorizontal: 2,
   },
-  liveSyncBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#DCFCE7',
-    borderColor: '#BBF7D0',
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-  },
-  liveSyncDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#16A34A',
-  },
   kpiGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1422,17 +1494,17 @@ const styles = StyleSheet.create({
   kpiCard: {
     flexBasis: '48%',
     flexGrow: 1,
-    minHeight: 116,
+    minHeight: 112,
     padding: 13,
     backgroundColor: '#FFFFFF',
-    borderColor: palette.border,
+    borderColor: '#DCE5F0',
     borderWidth: 1,
     borderRadius: 16,
     shadowColor: palette.navy,
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
+    shadowOpacity: 0.045,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
   kpiTopRow: {
     flexDirection: 'row',
@@ -1448,7 +1520,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   kpiActivePill: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
@@ -1472,8 +1544,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   pipelineTotalBadge: {
-    backgroundColor: '#DCFCE7',
-    borderColor: '#BBF7D0',
+    backgroundColor: '#FDF2F2',
+    borderColor: '#F5C2C4',
     borderWidth: 1,
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -1574,7 +1646,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
   },
   pipelineCountBadgeActive: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
   },
   pipelineCount: {
     fontSize: 9,
@@ -1665,24 +1737,28 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   quickGrid: {
+    width: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    justifyContent: 'space-between',
+    gap: 12,
   },
   quickAction: {
-    width: '31.5%',
-    minHeight: 82,
+    width: '48%',
+    minHeight: 86,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 8,
+    padding: 12,
     borderRadius: 14,
   },
   quickLabel: {
     marginTop: 7,
     textAlign: 'center',
-    fontSize: 11,
+    fontSize: 12,
+    flexShrink: 1,
   },
   recordsCard: {
+    width: '100%',
     paddingHorizontal: 14,
     paddingVertical: 6,
   },

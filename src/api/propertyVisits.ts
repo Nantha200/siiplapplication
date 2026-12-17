@@ -47,6 +47,9 @@ export interface PropertyVisitBooking {
   propertyLocation?: string;
   createdAt?: string;
   updatedAt?: string;
+  proposedVisitDate?: string;
+  proposedTime?: string;
+  rescheduledAt?: string;
   rescheduleReason?: string;
   cancelReason?: string;
   feedbackToken?: string;

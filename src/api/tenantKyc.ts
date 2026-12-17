@@ -1,5 +1,6 @@
 import { apiGet, apiPost, http } from './client';
 import { downloadAuthenticatedFile } from './fileDownload';
+import { ENV } from '../config/env';
 
 export type TenantKycDocumentType = string;
 
@@ -72,7 +73,7 @@ export function normalizeKycDocumentType(type: string): string {
   return upper;
 }
 
-function createKycForm(file: TenantKycFile, includeDocType?: string): FormData {
+function createKycForm(file: TenantKycFile, documentType?: string): FormData {
   if (!file.uri) throw new Error('Choose a KYC document before uploading.');
 
   const mimeType = (file.type || '').toLowerCase();
@@ -82,7 +83,6 @@ function createKycForm(file: TenantKycFile, includeDocType?: string): FormData {
     if (extension === 'pdf') normalizedType = 'application/pdf';
     else if (extension === 'png') normalizedType = 'image/png';
     else if (extension === 'jpg' || extension === 'jpeg') normalizedType = 'image/jpeg';
-    else normalizedType = 'image/jpeg';
   }
   if (normalizedType === 'image/jpg') normalizedType = 'image/jpeg';
 
@@ -97,9 +97,7 @@ function createKycForm(file: TenantKycFile, includeDocType?: string): FormData {
   const cleanName = file.name || `kyc-document.${cleanExt}`;
 
   const form = new FormData();
-  if (includeDocType) {
-    form.append('documentType', includeDocType);
-  }
+  if (documentType) form.append('documentType', documentType);
   form.append('file', {
     uri: file.uri,
     name: cleanName,
@@ -133,6 +131,11 @@ export async function getTenantOnboarding(onboardingId: number | string): Promis
   return unwrapResponse(await apiGet<unknown>(`/tenant/onboarding/${id}`));
 }
 
+export async function getTenantKycSummary(applicationId: number | string): Promise<unknown> {
+  const id = requireId(applicationId, 'Application ID');
+  return unwrapResponse(await apiGet<unknown>(`/tenant/onboarding/${id}/kyc`));
+}
+
 export async function getTenantKycRequests(applicationId: number | string): Promise<unknown> {
   const id = requireId(applicationId, 'Application ID');
   return unwrapResponse(await apiGet<unknown>(`/tenant/onboarding/${id}/kyc/requests`));
@@ -145,113 +148,17 @@ export async function uploadTenantKycDocument(
 ): Promise<unknown> {
   const id = requireId(applicationId, 'Application ID');
   const normalizedType = normalizeKycDocumentType(documentType);
-
-  const rawType = String(documentType ?? '').trim();
-  const upperRawType = rawType.toUpperCase();
-  const canTryAlternative = (err: any) => {
-    const status = err?.response?.status ?? err?.status;
-    const message = String(
-      err?.response?.data?.message || err?.message || '',
-    ).toLowerCase();
-    return (
-      status === 404 ||
-      status === 405 ||
-      message.includes('unsupported document type')
-    );
-  };
-  const candidateTypes: string[] = [normalizedType];
-  if (upperRawType && !candidateTypes.includes(upperRawType)) candidateTypes.push(upperRawType);
-  if (rawType && !candidateTypes.includes(rawType)) candidateTypes.push(rawType);
-
-  if (normalizedType === 'ADDRESS_PROOF') {
-    for (const alt of ['ADDRESS', 'RENTAL_AGREEMENT', 'UTILITY_BILL', 'ELECTRICITY_BILL']) {
-      if (!candidateTypes.includes(alt)) candidateTypes.push(alt);
-    }
-  } else if (normalizedType === 'IDENTITY') {
-    for (const alt of ['IDENTITY_PROOF', 'AADHAAR', 'PAN', 'PASSPORT', 'VOTER_ID']) {
-      if (!candidateTypes.includes(alt)) candidateTypes.push(alt);
-    }
-  } else if (normalizedType === 'INCOME_PROOF') {
-    for (const alt of ['INCOME', 'PAYSLIP', 'SALARY_SLIP', 'BANK_STATEMENT']) {
-      if (!candidateTypes.includes(alt)) candidateTypes.push(alt);
-    }
-  } else if (normalizedType === 'EMPLOYMENT_PROOF') {
-    for (const alt of ['EMPLOYMENT', 'OFFER_LETTER', 'EMPLOYMENT_ID']) {
-      if (!candidateTypes.includes(alt)) candidateTypes.push(alt);
-    }
-  }
-
-  // Strategy 1: OpenAPI specification compliant (query param documentType, FormData contains ONLY 'file')
-  const queryEndpoints = [
-    (type: string) => `/tenant/onboarding/${id}/kyc/documents?documentType=${encodeURIComponent(type)}`,
-    (type: string) => `/tenant-applications/${id}/kyc?documentType=${encodeURIComponent(type)}`,
-  ];
-
-  let lastError: unknown;
-  for (const docType of candidateTypes) {
-    for (const buildUrl of queryEndpoints) {
-      try {
-        const form = createKycForm(file);
-        const response = await http.post<unknown>(
-          buildUrl(docType),
-          form,
-          {
-            headers: { 'Content-Type': 'multipart/form-data' },
-          },
-        );
-        return unwrapResponse(response.data);
-      } catch (err: any) {
-        lastError = err;
-        if (!canTryAlternative(err)) throw err;
-      }
-    }
-  }
-
-  // Strategy 2: FormData containing 'documentType' without query parameter
-  const formEndpoints = [
+  const form = createKycForm(file, normalizedType);
+  const response = await http.post<unknown>(
     `/tenant/onboarding/${id}/kyc/documents`,
-    `/tenant-applications/${id}/kyc`,
-  ];
-  for (const docType of candidateTypes) {
-    for (const endpoint of formEndpoints) {
-      try {
-        const form = createKycForm(file, docType);
-        const response = await http.post<unknown>(
-          endpoint,
-          form,
-          {
-            headers: { 'Content-Type': 'multipart/form-data' },
-          },
-        );
-        return unwrapResponse(response.data);
-      } catch (err: any) {
-        lastError = err;
-        if (!canTryAlternative(err)) throw err;
-      }
-    }
-  }
-
-  // Strategy 3: Both query param AND FormData (for legacy servers expecting both)
-  for (const docType of candidateTypes) {
-    for (const buildUrl of queryEndpoints) {
-      try {
-        const form = createKycForm(file, docType);
-        const response = await http.post<unknown>(
-          buildUrl(docType),
-          form,
-          {
-            headers: { 'Content-Type': 'multipart/form-data' },
-          },
-        );
-        return unwrapResponse(response.data);
-      } catch (err: any) {
-        lastError = err;
-        if (!canTryAlternative(err)) throw err;
-      }
-    }
-  }
-
-  throw lastError;
+    form,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      transformRequest: (data: unknown) => data,
+      timeout: ENV.UPLOAD_TIMEOUT_MS,
+    },
+  );
+  return unwrapResponse(response.data);
 }
 
 export async function resubmitTenantKycDocument(
@@ -262,9 +169,12 @@ export async function resubmitTenantKycDocument(
 ): Promise<unknown> {
   const appId = requireId(applicationId, 'Application ID');
   const docId = requireId(documentId, 'Document ID');
-  const form = createKycForm(file);
+  const normalizedType = documentType ? normalizeKycDocumentType(documentType) : undefined;
+  const form = createKycForm(file, normalizedType);
   const response = await http.put<unknown>(`/tenant/onboarding/${appId}/kyc/documents/${docId}`, form, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    transformRequest: (data: unknown) => data,
+    timeout: ENV.UPLOAD_TIMEOUT_MS,
   });
   return unwrapResponse(response.data);
 }

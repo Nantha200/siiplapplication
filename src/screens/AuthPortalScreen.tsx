@@ -27,7 +27,7 @@ import {
   resetPassword,
   sessionStore,
 } from '../api/auth';
-import { AppText, Button, Icon } from '../components';
+import { AppText, Button, Icon, InfoNestBrand } from '../components';
 import { colors, radius, shadow, spacing } from '../theme';
 import type { RootStackParamList } from '../types/navigation';
 
@@ -149,15 +149,13 @@ export function AuthPortalScreen() {
   const [role, setRole] = useState<'USER' | 'OWNER' | 'ADMIN' | 'STAFF'>(
     (route.params as any)?.role || (isOwnerRoute ? 'OWNER' : 'USER'),
   );
+  const routeRole = (route.params as any)?.role || (isOwnerRoute ? 'OWNER' : 'USER');
+  const routeInitialTab = (route.params as any)?.initialTab || (isRegisterRoute ? 'register' : 'login');
 
   useEffect(() => {
-    if ((route.params as any)?.role) {
-      setRole((route.params as any).role);
-    }
-    if ((route.params as any)?.initialTab) {
-      setActiveTab((route.params as any).initialTab);
-    }
-  }, [route.params]);
+    setRole(routeRole);
+    setActiveTab(routeInitialTab);
+  }, [routeInitialTab, routeRole]);
 
   // Form State
   const [phone, setPhone] = useState('');
@@ -343,19 +341,25 @@ export function AuthPortalScreen() {
 
     if (activeTab === 'login') {
       const isEmail = cleanId.includes('@');
-      if (isEmail) {
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanId)) {
-          setErrorMessage('Please enter a valid email address');
-          scrollRef.current?.scrollTo({ y: 0, animated: true });
-          return;
-        }
+      const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanId);
+      if ((role === 'ADMIN' || role === 'STAFF') && !validEmail) {
+        setErrorMessage('Admin and staff accounts must sign in with their registered email address');
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
+        return;
+      }
+      if (isEmail && !validEmail) {
+        setErrorMessage('Please enter a valid email address');
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
+        return;
       } else {
-        const digits = cleanId.replace(/\D/g, '');
-        const validPhone = digits.length === 10 ? digits : (digits.startsWith('91') && digits.length === 12 ? digits.slice(2) : '');
-        if (!validPhone || !/^[6-9]\d{9}$/.test(validPhone)) {
-          setErrorMessage('Please enter a valid 10-digit mobile number or email address');
-          scrollRef.current?.scrollTo({ y: 0, animated: true });
-          return;
+        if (!isEmail) {
+          const digits = cleanId.replace(/\D/g, '');
+          const validPhone = digits.length === 10 ? digits : (digits.startsWith('91') && digits.length === 12 ? digits.slice(2) : '');
+          if (!validPhone || !/^[6-9]\d{9}$/.test(validPhone)) {
+            setErrorMessage('Please enter a valid 10-digit mobile number or email address');
+            scrollRef.current?.scrollTo({ y: 0, animated: true });
+            return;
+          }
         }
       }
     }
@@ -408,6 +412,7 @@ export function AuthPortalScreen() {
         const res = await loginUser({
           email: phone.trim(),
           password,
+          ...(role === 'ADMIN' || role === 'STAFF' ? { expectedRole: role } : {}),
         });
 
         if (res && (res.success === false || res.status === 401 || res.status === 403 || res.status === 400)) {
@@ -475,15 +480,22 @@ export function AuthPortalScreen() {
       const loggedUser = sessionStore.getSession()?.user;
       const isOwnerRole = loggedUser?.role === 'OWNER' || loggedUser?.role === 'ADMIN';
 
-      if (loggedUser?.role === 'ADMIN') {
+      if (loggedUser?.role === 'ADMIN' || loggedUser?.role === 'PMS_ADMIN') {
         nav.reset({
           index: 0,
           routes: [{ name: 'PmsAdminTabs', params: { screen: 'AdminHomeTab' } }],
         });
-      } else if (loggedUser?.role === 'STAFF') {
+      } else if (
+        loggedUser?.role === 'STAFF' ||
+        loggedUser?.role === 'COMPANY_FIELD_OFFICER' ||
+        loggedUser?.role === 'COMPANY_REAL_ESTATE_AGENT' ||
+        loggedUser?.role === 'COMPANY_COMPLIANCE_OFFICER'
+      ) {
+        const targetTab =
+          loggedUser.role === 'STAFF' ? 'StaffHomeTab' : 'StaffPropertiesTab';
         nav.reset({
           index: 0,
-          routes: [{ name: 'PmsStaffTabs', params: { screen: 'StaffHomeTab' } }],
+          routes: [{ name: 'PmsStaffTabs', params: { screen: targetTab } }],
         });
       } else if (isOwnerRole) {
         nav.reset({
@@ -539,13 +551,9 @@ export function AuthPortalScreen() {
             resizeMode="cover"
           />
 
-          {/* Brand Logo on Top Left without tagline */}
+          {/* InfoNest brand */}
           <View style={styles.topBrandBlock}>
-            <Image
-              source={require('../assets/logo.png')}
-              style={styles.logoImage}
-              resizeMode="contain"
-            />
+            <InfoNestBrand size={40} />
           </View>
 
           {/* Welcome Text on Left over clean white background */}
@@ -554,7 +562,7 @@ export function AuthPortalScreen() {
               Welcome to
             </AppText>
             <AppText variant="h1" color="#0F172A" style={styles.brandNameHeading}>
-              SIIPL
+              InfoNest
             </AppText>
             <AppText variant="body" color="#64748B" style={styles.welcomeSubtitle}>
               Your complete solution for Property & Construction Management
@@ -600,6 +608,23 @@ export function AuthPortalScreen() {
               </AppText>
             </Pressable>
           </View>
+
+          {activeTab === 'login' && (role === 'ADMIN' || role === 'STAFF') ? (
+            <Pressable
+              style={styles.loginRoleSwitch}
+              onPress={() => {
+                if (role !== 'ADMIN' && role !== 'STAFF') return;
+                setRole('USER');
+                setPhone('');
+                setPassword('');
+                setErrorMessage(null);
+              }}
+              accessibilityRole="button">
+              <AppText variant="caption" color="#0F2038" style={styles.loginRoleSwitchText}>
+                Switch to customer login
+              </AppText>
+            </Pressable>
+          ) : null}
 
           {/* Account Role Segmented Switcher - ONLY on Registration */}
           {activeTab === 'register' ? (
@@ -758,7 +783,7 @@ export function AuthPortalScreen() {
           ]}>
             <View style={styles.inputIconCol}>
               <Icon
-                name={activeTab === 'login' && phone.includes('@') ? 'mail' : 'phone'}
+                name={activeTab === 'login' && ((role === 'ADMIN' || role === 'STAFF') || phone.includes('@')) ? 'mail' : 'phone'}
                 size={18}
                 color={!!errorMessage && (errorMessage.toLowerCase().startsWith('please enter your mobile') || errorMessage.toLowerCase().startsWith('please enter a valid 10-digit')) ? colors.error : colors.muted}
               />
@@ -786,7 +811,7 @@ export function AuthPortalScreen() {
                 }
                 setPhone(clean);
                 if (errorMessage) setErrorMessage(null);
-                if (isKnownOwner(clean)) {
+                if (role === 'USER' && isKnownOwner(clean)) {
                   setRole('OWNER');
                 }
               }}
@@ -795,7 +820,13 @@ export function AuthPortalScreen() {
               }}
               returnKeyType="next"
               onSubmitEditing={() => passwordInputRef.current?.focus()}
-              placeholder={activeTab === 'login' ? 'Mobile Number or Email' : '10-digit Mobile Number'}
+              placeholder={
+                activeTab === 'login'
+                  ? role === 'ADMIN' || role === 'STAFF'
+                    ? 'Admin/staff email address'
+                    : 'Mobile Number or Email'
+                  : '10-digit Mobile Number'
+              }
               placeholderTextColor={colors.muted}
               keyboardType={activeTab === 'login' ? 'email-address' : 'phone-pad'}
               autoCapitalize="none"
@@ -994,7 +1025,7 @@ export function AuthPortalScreen() {
 
           {/* Hidden Accessibility & Test Discovery Anchors */}
           <View style={styles.accessibilityHelper} accessible={false}>
-            <AppText variant="caption">Find Your Place with SIIPL</AppText>
+            <AppText variant="caption">Find Your Place with InfoNest</AppText>
             <AppText variant="caption">Property Seeker</AppText>
             <Pressable onPress={() => { setRole('USER'); setActiveTab('login'); }}>
               <AppText variant="caption">Continue as User</AppText>
@@ -1054,8 +1085,8 @@ export function AuthPortalScreen() {
 
               {forgotStatus === 'SUCCESS' && forgotMessage ? (
                 <View style={styles.modalAlertSuccess}>
-                  <Icon name="check" size={18} color="#166534" />
-                  <AppText variant="body" color="#166534" style={styles.modalAlertTextSuccess}>
+                  <Icon name="check" size={18} color="#940106" />
+                  <AppText variant="body" color="#940106" style={styles.modalAlertTextSuccess}>
                     {forgotMessage}
                   </AppText>
                 </View>
@@ -1228,10 +1259,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     paddingTop: 8,
   },
-  logoImage: {
-    width: 80,
-    height: 52,
-  },
   welcomeBlock: {
     paddingBottom: spacing.md,
   },
@@ -1281,6 +1308,14 @@ const styles = StyleSheet.create({
   pillText: {
     fontWeight: '700',
     fontSize: 14,
+  },
+  loginRoleSwitch: {
+    alignSelf: 'center',
+    marginBottom: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  loginRoleSwitchText: {
+    fontWeight: '700',
   },
   roleRow: {
     marginBottom: spacing.md,
@@ -1567,9 +1602,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     borderWidth: 1,
-    borderColor: '#86EFAC',
+    borderColor: '#F5C2C4',
     borderRadius: radius.lg,
     padding: spacing.md,
     marginVertical: spacing.md,

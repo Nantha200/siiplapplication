@@ -1,6 +1,10 @@
 import { apiGet, apiPost, http } from './client';
 import { downloadAuthenticatedFile } from './fileDownload';
 import type { TenantKycFile } from './tenantKyc';
+import { ENV } from '../config/env';
+
+const MAX_AGREEMENT_FILE_SIZE = 10 * 1024 * 1024;
+const ALLOWED_AGREEMENT_MIME_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png']);
 
 function requireId(id: number | string, label: string): string {
   const value = String(id).trim();
@@ -32,9 +36,14 @@ export function normalizeAgreementUploadFile(file: TenantKycFile): { name: strin
   } else if (type === 'application/pdf') {
     if (!lowerName.endsWith('.pdf')) name += '.pdf';
   } else {
-    // Default fallback to PDF
-    type = 'application/pdf';
-    if (!lowerName.endsWith('.pdf')) name += '.pdf';
+    throw new Error('Agreement files must be PDF, JPEG, or PNG files.');
+  }
+
+  if (!ALLOWED_AGREEMENT_MIME_TYPES.has(type)) {
+    throw new Error('Agreement files must be PDF, JPEG, or PNG files.');
+  }
+  if (file.size != null && file.size > MAX_AGREEMENT_FILE_SIZE) {
+    throw new Error('Agreement files must be 10 MB or smaller.');
   }
 
   return { name, type, uri: file.uri };
@@ -110,7 +119,11 @@ export async function uploadTenantAgreement(
   const response = await http.post<unknown>(
     `/tenant/onboarding/${onboarding}/agreements/${agreement}/upload`,
     requireFile(file),
-    { headers: { 'Content-Type': 'multipart/form-data' } },
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      transformRequest: (data: unknown) => data,
+      timeout: ENV.UPLOAD_TIMEOUT_MS,
+    },
   );
   return response.data;
 }
@@ -134,7 +147,11 @@ export async function editTenantAgreementSubmission(
   const response = await http.put<unknown>(
     `/tenant/onboarding/${onboarding}/agreements/${agreement}/edit`,
     requireFile(file),
-    { headers: { 'Content-Type': 'multipart/form-data' } },
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      transformRequest: (data: unknown) => data,
+      timeout: ENV.UPLOAD_TIMEOUT_MS,
+    },
   );
   return response.data;
 }

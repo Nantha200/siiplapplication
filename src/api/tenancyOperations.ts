@@ -1,6 +1,7 @@
 import { apiGet, http } from './client';
 import { sessionStore } from './auth';
 import { ApiError } from './errors';
+import { ENV } from '../config/env';
 
 export type MaintenanceCategory =
   | 'Plumbing'
@@ -121,13 +122,14 @@ async function postOperation<T extends object>(
   fallbackPath: string,
   payload: unknown,
   operation: string,
+  config?: { headers?: Record<string, string>; transformRequest?: (data: unknown) => unknown; timeout?: number },
 ): Promise<T> {
   let response;
   try {
-    response = await http.post<unknown>(path, payload);
+    response = await http.post<unknown>(path, payload, config);
   } catch (error) {
     if (!isNotFound(error)) throw error;
-    response = await http.post<unknown>(fallbackPath, payload);
+    response = await http.post<unknown>(fallbackPath, payload, config);
   }
   return requireRecord(response.data, operation) as T;
 }
@@ -143,6 +145,34 @@ export async function submitMaintenanceRequest(
   payload: MaintenanceRequestPayload,
 ): Promise<MaintenanceRequestRecord> {
   const id = requireOnboardingId(payload.tenancyId || payload.onboardingId);
+  if (payload.photos && payload.photos.length > 0) {
+    const form = new FormData();
+    form.append('category', payload.category);
+    form.append('description', payload.description);
+    if (payload.preferredVisitDate) {
+      form.append('preferredVisitDate', payload.preferredVisitDate);
+    }
+    payload.photos.forEach((photo, idx) => {
+      if (photo.uri) {
+        form.append('photos', {
+          uri: photo.uri,
+          name: photo.name || `maintenance-photo-${idx + 1}.jpg`,
+          type: photo.type || 'image/jpeg',
+        } as any);
+      }
+    });
+    return postOperation<MaintenanceRequestRecord>(
+      `/tenant/onboarding/${id}/maintenance`,
+      '/tenant-maintenance',
+      form,
+      'maintenance request',
+      {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        transformRequest: (data: unknown) => data,
+        timeout: ENV.UPLOAD_TIMEOUT_MS,
+      },
+    );
+  }
   return postOperation<MaintenanceRequestRecord>(
     `/tenant/onboarding/${id}/maintenance`,
     '/tenant-maintenance',

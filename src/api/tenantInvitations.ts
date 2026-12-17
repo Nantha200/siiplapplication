@@ -6,11 +6,16 @@ export interface TenantApplicationInvitation {
   propertyId: number;
   feedbackToken?: string;
   propertyType?: 'RENT' | 'LEASE';
+  propertyTitle?: string;
+  propertyLocation?: string;
+  monthlyRent?: number;
+  leaseAmount?: number;
   status: 'SENT' | 'ACCEPTED' | 'EXPIRED' | 'CANCELLED' | string;
   recipientName?: string;
   recipientEmail?: string;
   recipientMobile?: string;
   createdAt?: string;
+  expiresAt?: string;
   message?: string;
 }
 
@@ -100,6 +105,30 @@ function normalizeInvitation(
   const recipient = mergedRecord.recipient && typeof mergedRecord.recipient === 'object' && !Array.isArray(mergedRecord.recipient)
     ? mergedRecord.recipient as Record<string, unknown>
     : undefined;
+  const propertyTitle = optionalText(
+    mergedRecord.propertyTitle,
+    mergedRecord.propertyName,
+    property?.title,
+    property?.propertyName,
+    property?.propertyType,
+    fallback?.propertyTitle,
+  );
+  const propertyLocation = [
+    optionalText(mergedRecord.propertyArea, property?.area, property?.locality),
+    optionalText(mergedRecord.propertyCity, property?.city),
+    optionalText(mergedRecord.propertyState, property?.state),
+  ]
+    .filter(Boolean)
+    .join(', ') || optionalText(mergedRecord.propertyLocation, property?.address, fallback?.propertyLocation);
+  const rawRent = Number(mergedRecord.monthlyRent ?? property?.monthlyRent ?? property?.rent);
+  const rawLease = Number(mergedRecord.leaseAmount ?? property?.leaseAmount);
+  const expiresAt = optionalText(
+    mergedRecord.expiresAt,
+    mergedRecord.expiryDate,
+    mergedRecord.validUntil,
+    nestedInvitation?.expiresAt,
+    fallback?.expiresAt,
+  );
   return {
     ...fallback,
     invitationId: numericInvitationId,
@@ -111,11 +140,16 @@ function normalizeInvitation(
       ? fallback?.feedbackToken
       : String(mergedRecord.feedbackToken),
     propertyType: propertyType === 'LEASE' ? 'LEASE' : propertyType === 'RENT' ? 'RENT' : undefined,
+    propertyTitle,
+    propertyLocation,
+    monthlyRent: Number.isFinite(rawRent) && rawRent > 0 ? rawRent : fallback?.monthlyRent,
+    leaseAmount: Number.isFinite(rawLease) && rawLease > 0 ? rawLease : fallback?.leaseAmount,
     status: status == null ? fallback?.status ?? 'SENT' : String(status),
     recipientName: optionalText(mergedRecord.recipientName, recipient?.name, recipient?.fullName, fallback?.recipientName),
     recipientEmail: optionalText(mergedRecord.recipientEmail, recipient?.email, fallback?.recipientEmail),
     recipientMobile: optionalText(mergedRecord.recipientMobile, recipient?.mobile, recipient?.phone, fallback?.recipientMobile),
     createdAt: mergedRecord.createdAt == null ? fallback?.createdAt : String(mergedRecord.createdAt),
+    expiresAt,
     message: mergedRecord.message == null ? fallback?.message : String(mergedRecord.message),
   };
 }

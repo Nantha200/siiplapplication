@@ -1,35 +1,23 @@
 import React from 'react';
-import { Image, Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppText, CustomTabBar, Icon, IconName } from '../components';
+import { CustomTabBar, Icon, IconName, InfoNestBrand } from '../components';
 import { LeaseListingsScreen } from '../screens/LeaseListingsScreen';
 import { MyTenancyScreen } from '../screens/MyTenancyScreen';
 import { PropertyDashboardScreen } from '../screens/PropertyDashboardScreen';
 import { PropertyPostHubScreen } from '../screens/PropertyPostHubScreen';
 import { PropertySupportScreen } from '../screens/PropertySupportScreen';
-import { RentListingsScreen } from '../screens/RentListingsScreen';
 import { WatchlistScreen } from '../screens/WatchlistScreen';
-import { colors } from '../theme';
 import type { TabParamList } from '../types/navigation';
 import { headerOptions } from './options';
 
 const Tab = createBottomTabNavigator<TabParamList>();
 
-/** Module-level header title component with modern SIIPL branding. */
+/** Module-level header title component with InfoNest branding. */
 function HomeHeaderTitle() {
   return (
     <View style={styles.headerTitleRow}>
-      <Image
-        source={require('../assets/logo.png')}
-        style={styles.logo}
-        resizeMode="contain"
-      />
-      <View style={styles.brandCol}>
-        <AppText variant="label" color={colors.ink} style={styles.brandTitle}>
-          Santhosh Infinity Infra
-        </AppText>
-      </View>
+      <InfoNestBrand size={30} />
     </View>
   );
 }
@@ -46,9 +34,6 @@ const tabIcon =
 const renderCustomTabBar = (props: any) => <CustomTabBar {...props} />;
 
 export function TabNavigator() {
-  const insets = useSafeAreaInsets();
-  const bottomInset = Math.max(insets.bottom, Platform.select({ ios: 4, default: 8 }));
-
   return (
     <Tab.Navigator
       tabBar={renderCustomTabBar}
@@ -57,34 +42,8 @@ export function TabNavigator() {
         ...headerOptions,
         headerShown: false,
         tabBarHideOnKeyboard: true,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: {
-          backgroundColor: colors.white,
-          borderTopColor: colors.border,
-          borderTopWidth: 1,
-          height: Platform.select({
-            ios: 58 + bottomInset,
-            default: 62 + bottomInset,
-          }),
-          paddingBottom: bottomInset,
-          paddingTop: 6,
-          elevation: 8,
-          shadowColor: '#000000',
-          shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: 0.05,
-          shadowRadius: 8,
-        },
-        tabBarLabelStyle: {
-          fontSize: 10,
-          fontWeight: '700',
-          marginTop: 2,
-          paddingBottom: 2,
-        },
-        tabBarItemStyle: {
-          paddingVertical: 2,
-          paddingHorizontal: 0,
-        },
+        tabBarActiveTintColor: '#17365D',
+        tabBarInactiveTintColor: '#64748B',
       }}>
       {/* 1. Dashboard */}
       <Tab.Screen
@@ -96,17 +55,6 @@ export function TabNavigator() {
           headerTitle: HomeHeaderTitle,
           tabBarAccessibilityLabel: 'Dashboard',
           tabBarIcon: tabIcon('home'),
-        }}
-      />
-
-      {/* 2. Rent */}
-      <Tab.Screen
-        name="RentTab"
-        component={RentListingsScreen}
-        options={{
-          title: 'Rent',
-          tabBarAccessibilityLabel: 'Rent',
-          tabBarIcon: tabIcon('propertyRent'),
         }}
       />
 
@@ -172,20 +120,6 @@ const styles = StyleSheet.create({
   headerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  logo: {
-    width: 30,
-    height: 30,
-    marginRight: 10,
-    borderRadius: 6,
-  },
-  brandCol: {
-    justifyContent: 'center',
-  },
-  brandTitle: {
-    fontWeight: '800',
-    fontSize: 14,
-    lineHeight: 18,
   },
   iconContainer: {
     alignItems: 'center',

@@ -1,19 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Animated,
   Platform,
   Pressable,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
   type ViewInstance,
 } from 'react-native';
-import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, IconName } from './Icon';
-import { colors } from '../theme';
 import { watchlistStore } from '../api/watchlist';
 import { watchlistFly, type Point } from '../utils/watchlistFly';
 
@@ -31,7 +28,7 @@ const ROUTE_ICONS: Record<string, IconName> = {
   // PMS Admin tabs
   AdminHomeTab: 'pentagonHome',
   AdminRentTab: 'propertyRent',
-  AdminLeaseTab: 'fileText',
+  AdminPropertiesTab: 'building',
   AdminTenantsTab: 'layers',
   AdminVisitsTab: 'calendar',
   AdminMoreTab: 'menu',
@@ -44,44 +41,37 @@ const ROUTE_ICONS: Record<string, IconName> = {
   StaffProfileTab: 'user',
 };
 
-// ---- Tab labels underneath the icons ----
+// ---- Clean, concise mobile labels that fit cleanly on 360dp+ screens ----
 const ROUTE_LABELS: Record<string, string> = {
   // Customer tabs
-  DashboardTab: 'Dashboard',
+  DashboardTab: 'Home',
   RentTab: 'Rent',
-  WatchlistTab: 'Watchlist',
-  PostTab: 'Property List',
-  OnboardingTab: 'Onboarding',
-  LeaseTab: 'Lease',
+  WatchlistTab: 'Saved',
+  PostTab: 'Post',
+  OnboardingTab: 'Tenancy',
+  LeaseTab: 'Explore',
   SupportTab: 'Support',
 
   // PMS Admin tabs
-  AdminHomeTab: 'Dashboard',
+  AdminHomeTab: 'Home',
   AdminRentTab: 'Rent',
-  AdminLeaseTab: 'Lease',
+  AdminPropertiesTab: 'Props',
   AdminTenantsTab: 'Tenants',
-  AdminVisitsTab: 'Pro Visit',
+  AdminVisitsTab: 'Visits',
   AdminMoreTab: 'More',
 
   // PMS Staff tabs
-  StaffHomeTab: 'Dashboard',
-  StaffFollowupsTab: 'Follow-ups',
+  StaffHomeTab: 'Home',
+  StaffFollowupsTab: 'Follow',
   StaffVisitsTab: 'Visits',
-  StaffPropertiesTab: 'Properties',
+  StaffPropertiesTab: 'Props',
   StaffProfileTab: 'Profile',
 };
 
-// ---- Curved bump geometry ----
-const BAR_COLOR = '#FFFFFF';
-const BAR_BORDER = '#E2E8F0';
-const BORDER_W = 1;
-const BUMP_W = 68;
-const BUMP_RISE = 22;
-const BUMP_OVERLAP = 4;
-const BUMP_H = BUMP_RISE + BUMP_OVERLAP;
-
-const BUMP_FILL_PATH = `M0 ${BUMP_RISE} C 12 ${BUMP_RISE}, 14 0, ${BUMP_W / 2} 0 C ${BUMP_W - 14} 0, ${BUMP_W - 12} ${BUMP_RISE}, ${BUMP_W} ${BUMP_RISE} L ${BUMP_W} ${BUMP_H} L 0 ${BUMP_H} Z`;
-const BUMP_EDGE_PATH = `M0 ${BUMP_RISE} C 12 ${BUMP_RISE}, 14 0, ${BUMP_W / 2} 0 C ${BUMP_W - 14} 0, ${BUMP_W - 12} ${BUMP_RISE}, ${BUMP_W} ${BUMP_RISE}`;
+const BRAND_NAVY = '#17365D';
+const BRAND_TEAL = '#940106';
+const BRAND_SOFT = '#EEF4FA';
+const INACTIVE_SLATE = '#64748B';
 
 interface TabItemProps {
   isFocused: boolean;
@@ -92,9 +82,8 @@ interface TabItemProps {
   badgeAnim: Animated.Value;
   landRing?: Animated.Value;
   onMeasure?: (p: Point) => void;
-  onCenter: (centerX: number) => void;
   label: string;
-  testID?: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   onLongPress: () => void;
 }
@@ -108,29 +97,21 @@ function TabItem({
   badgeAnim,
   landRing,
   onMeasure,
-  onCenter,
   label,
-  testID,
+  accessibilityLabel,
   onPress,
   onLongPress,
 }: TabItemProps) {
-  const progress = useRef(new Animated.Value(isFocused ? 1 : 0)).current;
+  const focusAnim = useRef(new Animated.Value(isFocused ? 1 : 0)).current;
 
   useEffect(() => {
-    Animated.spring(progress, {
+    Animated.spring(focusAnim, {
       toValue: isFocused ? 1 : 0,
-      friction: 6,
-      tension: 110,
+      friction: 7,
+      tension: 120,
       useNativeDriver: true,
     }).start();
-  }, [isFocused, progress]);
-
-  const circleStyle = {
-    transform: [
-      { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [0, -14] }) },
-      { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 1.15] }) },
-    ],
-  };
+  }, [isFocused, focusAnim]);
 
   const wrapRef = useRef<ViewInstance>(null);
   const reportPos = () => {
@@ -143,11 +124,7 @@ function TabItem({
   return (
     <View
       ref={wrapRef}
-      onLayout={e => {
-        const { x, width } = e.nativeEvent.layout;
-        onCenter(x + width / 2);
-        reportPos();
-      }}
+      onLayout={reportPos}
       style={styles.itemWrap}>
       {landRing ? (
         <Animated.View
@@ -157,7 +134,7 @@ function TabItem({
             {
               opacity: landRing.interpolate({ inputRange: [0, 0.2, 1], outputRange: [0, 0.7, 0] }),
               transform: [
-                { scale: landRing.interpolate({ inputRange: [0, 1], outputRange: [0.8, 2.3] }) },
+                { scale: landRing.interpolate({ inputRange: [0, 1], outputRange: [0.8, 2.2] }) },
               ],
             },
           ]}
@@ -165,32 +142,45 @@ function TabItem({
       ) : null}
 
       <Pressable
-        accessibilityRole="button"
+        accessibilityRole="tab"
         accessibilityState={isFocused ? { selected: true } : {}}
-        accessibilityLabel={label}
-        testID={testID}
+        accessibilityLabel={accessibilityLabel || label}
+        testID={accessibilityLabel}
         onPress={onPress}
         onLongPress={onLongPress}
-        hitSlop={{ top: 14, bottom: 12, left: 6, right: 6 }}
-        style={styles.pressable}>
+        hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+        style={({ pressed }) => [styles.pressable, pressed && styles.pressablePressed]}>
+        {/* Top Active Indicator Pill (Teal + Navy) */}
         <Animated.View
           style={[
-            styles.circle,
-            circleStyle,
-            isFocused && styles.circleFocused,
-            isWatchlist && { transform: [...circleStyle.transform, { scale: popAnim }] },
+            styles.activeTopIndicator,
+            {
+              opacity: focusAnim,
+              transform: [
+                { scaleX: focusAnim.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }) },
+              ],
+            },
+          ]}
+        />
+
+        {/* Icon Pill */}
+        <Animated.View
+          style={[
+            styles.iconPill,
+            isFocused && styles.iconPillFocused,
+            isWatchlist && { transform: [{ scale: popAnim }] },
           ]}>
           <Icon
             name={iconName}
-            size={19}
-            color={isFocused ? '#FFFFFF' : '#64748B'}
+            size={20}
+            color={isFocused ? '#FFFFFF' : INACTIVE_SLATE}
             fill={isWatchlist && isFocused ? '#FFFFFF' : 'none'}
-            strokeWidth={isFocused ? 2.4 : 1.9}
+            strokeWidth={isFocused ? 2.3 : 1.8}
           />
           {isWatchlist ? (
             <Animated.View
               style={[
-                styles.watchlistRedDot,
+                styles.watchlistDot,
                 { transform: [{ scale: badgeAnim }], opacity: badgeAnim },
               ]}
             />
@@ -204,11 +194,10 @@ function TabItem({
           ) : null}
         </Animated.View>
 
-        {/* Clean, professional label underneath */}
         <Text
           numberOfLines={1}
           adjustsFontSizeToFit
-          minimumFontScale={0.72}
+          minimumFontScale={0.85}
           maxFontSizeMultiplier={1.1}
           style={[
             styles.labelText,
@@ -223,46 +212,11 @@ function TabItem({
 
 export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
-  const bottomMargin = Math.max(insets.bottom, Platform.select({ ios: 10, default: 8 }) as number);
+  const bottomPad = Math.max(insets.bottom, Platform.select({ ios: 12, default: 8 }) as number);
 
   const watchlistPopAnim = useRef(new Animated.Value(1)).current;
   const watchlistBadgeScale = useRef(new Animated.Value(0)).current;
   const landRing = useRef(new Animated.Value(0)).current;
-
-  // Curved bump animation
-  const centersRef = useRef<number[]>([]);
-  const bumpX = useRef(new Animated.Value(0)).current;
-  const [bumpReady, setBumpReady] = useState(false);
-  const firstPlaced = useRef(false);
-
-  const dockWidth = Math.min(windowWidth - 10, 460);
-
-  const moveBump = (index: number, animate: boolean) => {
-    const cx = centersRef.current[index];
-    if (cx === undefined) return;
-    const maxBumpX = Math.max(0, dockWidth - BUMP_W - 2 * BORDER_W);
-    const rawToValue = cx - BUMP_W / 2 - BORDER_W;
-    const toValue = Math.max(0, Math.min(maxBumpX, rawToValue));
-
-    if (!animate || !firstPlaced.current) {
-      bumpX.setValue(toValue);
-      firstPlaced.current = true;
-      setBumpReady(true);
-    } else {
-      Animated.spring(bumpX, {
-        toValue,
-        friction: 8,
-        tension: 90,
-        useNativeDriver: true,
-      }).start();
-    }
-  };
-
-  useEffect(() => {
-    moveBump(state.index, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.index]);
 
   useEffect(() => {
     let animComposite: Animated.CompositeAnimation | null = null;
@@ -311,209 +265,152 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
     };
   }, [landRing, watchlistBadgeScale, watchlistPopAnim]);
 
-  const fadeHeight = 28;
-  const backdropHeight = bottomMargin + fadeHeight;
-  const solidStartOffset = `${Math.round((fadeHeight / backdropHeight) * 100)}%`;
-
   return (
-    <View pointerEvents="box-none" style={styles.dockOuterContainer}>
-      <View pointerEvents="none" style={[styles.bottomBackdrop, { height: backdropHeight }]}>
-        <Svg width="100%" height={backdropHeight} pointerEvents="none">
-          <Defs>
-            <LinearGradient id="tabBarBottomFade" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0%" stopColor={colors.pageBg} stopOpacity="0" />
-              <Stop offset={solidStartOffset} stopColor={colors.pageBg} stopOpacity="1" />
-              <Stop offset="100%" stopColor={colors.pageBg} stopOpacity="1" />
-            </LinearGradient>
-          </Defs>
-          <Rect x="0" y="0" width="100%" height={backdropHeight} fill="url(#tabBarBottomFade)" />
-        </Svg>
-      </View>
+    <View style={[styles.barContainer, { paddingBottom: bottomPad }]}>
+      <View style={styles.barInner}>
+        {state.routes.map((route, index) => {
+          const { options } = descriptors[route.key];
+          const isFocused = state.index === index;
 
-      <View pointerEvents="box-none" style={[styles.dockWrapper, { width: dockWidth, marginBottom: bottomMargin }]}>
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.bump,
-            { opacity: bumpReady ? 1 : 0, transform: [{ translateX: bumpX }] },
-          ]}>
-          <Svg pointerEvents="none" width={BUMP_W} height={BUMP_H} viewBox={`0 0 ${BUMP_W} ${BUMP_H}`}>
-            <Path d={BUMP_FILL_PATH} fill={BAR_COLOR} />
-            <Path d={BUMP_EDGE_PATH} fill="none" stroke={BAR_BORDER} strokeWidth={BORDER_W} />
-          </Svg>
-        </Animated.View>
+          const onPress = () => {
+            const event = navigation.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              navigation.navigate(route.name);
+            }
+          };
 
-        <View style={styles.dockBar}>
-          {state.routes.map((route, index) => {
-            const { options } = descriptors[route.key];
-            const isFocused = state.index === index;
+          const onLongPress = () => {
+            navigation.emit({ type: 'tabLongPress', target: route.key });
+          };
 
-            const onPress = () => {
-              const event = navigation.emit({
-                type: 'tabPress',
-                target: route.key,
-                canPreventDefault: true,
-              });
-              if (!isFocused && !event.defaultPrevented) {
-                navigation.navigate(route.name);
-              }
-            };
+          const labelText = ROUTE_LABELS[route.name] || options.title || route.name;
+          const iconName = ROUTE_ICONS[route.name] ?? 'home';
 
-            const onLongPress = () => {
-              navigation.emit({ type: 'tabLongPress', target: route.key });
-            };
-
-            const labelText = options.title || ROUTE_LABELS[route.name] || route.name;
-            const iconName = ROUTE_ICONS[route.name] ?? 'home';
-
-            return (
-              <TabItem
-                key={route.key}
-                isFocused={isFocused}
-                iconName={iconName}
-                isWatchlist={route.name === 'WatchlistTab'}
-                badge={options.tabBarBadge}
-                popAnim={watchlistPopAnim}
-                badgeAnim={watchlistBadgeScale}
-                landRing={route.name === 'WatchlistTab' ? landRing : undefined}
-                onMeasure={route.name === 'WatchlistTab' ? watchlistFly.setTarget : undefined}
-                onCenter={cx => {
-                  centersRef.current[index] = cx;
-                  if (index === state.index) moveBump(index, false);
-                }}
-                label={labelText}
-                testID={options.tabBarAccessibilityLabel}
-                onPress={onPress}
-                onLongPress={onLongPress}
-              />
-            );
-          })}
-        </View>
+          return (
+            <TabItem
+              key={route.key}
+              isFocused={isFocused}
+              iconName={iconName}
+              isWatchlist={route.name === 'WatchlistTab'}
+              badge={options.tabBarBadge}
+              popAnim={watchlistPopAnim}
+              badgeAnim={watchlistBadgeScale}
+              landRing={route.name === 'WatchlistTab' ? landRing : undefined}
+              onMeasure={route.name === 'WatchlistTab' ? watchlistFly.setTarget : undefined}
+              label={labelText}
+              accessibilityLabel={options.tabBarAccessibilityLabel}
+              onPress={onPress}
+              onLongPress={onLongPress}
+            />
+          );
+        })}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  dockOuterContainer: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    backgroundColor: 'transparent',
-    zIndex: 99,
+  barContainer: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderTopWidth: 1,
+    borderTopColor: '#DCE5F0',
+    paddingTop: 6,
+    paddingHorizontal: 8,
+    shadowColor: BRAND_NAVY,
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 12,
   },
-  bottomBackdrop: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-  },
-  dockBar: {
-    width: '100%',
+  barInner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    backgroundColor: BAR_COLOR,
-    borderRadius: 30,
-    paddingTop: 8,
-    paddingBottom: 7,
-    paddingHorizontal: 2,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    elevation: 8,
-    borderWidth: BORDER_W,
-    borderColor: BAR_BORDER,
-  },
-  dockWrapper: {
-    position: 'relative',
-    paddingTop: BUMP_RISE + BORDER_W,
-  },
-  bump: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    width: BUMP_W,
-    height: BUMP_H,
   },
   itemWrap: {
     flex: 1,
-    height: 54,
+    minHeight: 54,
     alignItems: 'center',
     justifyContent: 'center',
   },
   landRing: {
     position: 'absolute',
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 2,
-    borderColor: '#EF4444',
+    borderColor: BRAND_TEAL,
   },
   pressable: {
-    zIndex: 2,
     alignItems: 'center',
     justifyContent: 'center',
     width: '100%',
+    paddingVertical: 2,
   },
-  circle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+  pressablePressed: {
+    opacity: 0.78,
+  },
+  activeTopIndicator: {
+    width: 24,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: BRAND_TEAL,
+    marginBottom: 4,
+  },
+  iconPill: {
+    width: 48,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F1F5F9',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 2,
+    backgroundColor: 'transparent',
   },
-  circleFocused: {
-    backgroundColor: '#730000',
-    shadowColor: '#730000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 4,
+  iconPillFocused: {
+    backgroundColor: BRAND_NAVY,
+    shadowColor: BRAND_NAVY,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.22,
+    shadowRadius: 4,
+    elevation: 3,
   },
-  watchlistRedDot: {
+  watchlistDot: {
     position: 'absolute',
     top: 3,
-    right: 3,
+    right: 8,
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    backgroundColor: '#EF4444',
+    backgroundColor: BRAND_TEAL,
     borderWidth: 1,
     borderColor: '#FFFFFF',
   },
   labelText: {
-    fontSize: 9,
+    fontSize: 10.5,
     marginTop: 2,
-    paddingHorizontal: 1,
     textAlign: 'center',
-    letterSpacing: -0.4,
   },
   labelFocused: {
-    color: '#730000',
+    color: BRAND_NAVY,
     fontWeight: '800',
   },
   labelInactive: {
-    color: '#64748B',
+    color: INACTIVE_SLATE,
     fontWeight: '600',
   },
   tabBadge: {
     position: 'absolute',
-    top: -4,
-    right: -6,
+    top: -2,
+    right: 2,
     minWidth: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: '#DC2626',
+    backgroundColor: BRAND_TEAL,
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
     alignItems: 'center',

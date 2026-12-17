@@ -49,9 +49,48 @@ export async function downloadAuthenticatedFile(
     Accept: 'application/octet-stream',
   });
   try {
-    const status = response.info().status;
+    const info = response.info();
+    const status = info.status;
     if (status < 200 || status >= 300) {
       throw new Error(`Document download failed (HTTP ${status}).`);
+    }
+
+    const headers = (info.headers ?? {}) as Record<string, string>;
+    const headerContentType = String(
+      headers['content-type'] ?? headers['Content-Type'] ?? '',
+    )
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    const headerDisposition = String(
+      headers['content-disposition'] ?? headers['Content-Disposition'] ?? '',
+    );
+    const headerFilenameMatch = /filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i.exec(headerDisposition);
+    if (headerFilenameMatch?.[1]) {
+      const cleaned = safeFileName(decodeURIComponent(headerFilenameMatch[1].trim()));
+      if (cleaned && /\.(pdf|png|jpe?g)$/i.test(cleaned)) {
+        name = cleaned;
+      }
+    }
+
+    const effectiveMimeType =
+      headerContentType && headerContentType !== 'application/octet-stream'
+        ? headerContentType
+        : mimeType && mimeType !== 'application/octet-stream'
+          ? mimeType
+          : name.endsWith('.png')
+            ? 'image/png'
+            : name.endsWith('.jpg') || name.endsWith('.jpeg')
+              ? 'image/jpeg'
+              : 'application/pdf';
+
+    if (effectiveMimeType === 'image/png' && !name.toLowerCase().endsWith('.png')) {
+      name = name.replace(/\.pdf$/i, '') + '.png';
+    } else if (
+      (effectiveMimeType === 'image/jpeg' || effectiveMimeType === 'image/jpg') &&
+      !/\.jpe?g$/i.test(name)
+    ) {
+      name = name.replace(/\.pdf$/i, '') + '.jpg';
     }
 
     const downloadedPath = response.path();
@@ -69,17 +108,6 @@ export async function downloadAuthenticatedFile(
         // fallback to downloadedPath if copy fails
       }
     }
-
-    const effectiveMimeType =
-      mimeType && mimeType !== 'application/octet-stream'
-        ? mimeType
-        : name.endsWith('.pdf')
-        ? 'application/pdf'
-        : name.endsWith('.png')
-        ? 'image/png'
-        : name.endsWith('.jpg') || name.endsWith('.jpeg')
-        ? 'image/jpeg'
-        : 'application/pdf';
 
     const [savedFile] = await saveDocuments({
       sourceUris: [encodeURI(`file://${exportPath}`)],

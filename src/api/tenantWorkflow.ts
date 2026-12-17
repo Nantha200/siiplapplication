@@ -20,6 +20,8 @@ export interface TenantOnboardingTimeline {
 export interface TenantPayment {
   id: Id;
   entryId?: string;
+  entryType?: string;
+  installmentNumber?: number;
   description: string;
   amountDue: number;
   amountPaid: number;
@@ -27,9 +29,23 @@ export interface TenantPayment {
   dueDate?: string;
   status: 'DUE' | 'PENDING' | 'PROCESSING' | 'PAID' | 'FAILED' | 'REFUNDED' | string;
   collectionMethod?: 'CASH' | 'RAZORPAY' | string;
+  receiptReference?: string;
+  paidAt?: string;
   updatedAt?: string;
   rentPaymentId?: string;
   isRentPayment?: boolean;
+}
+
+export interface TenantPaymentsSummary {
+  propertyType?: string;
+  depositPlan: Record<string, unknown> | null;
+  leasePlan: Record<string, unknown> | null;
+  entries: TenantPayment[];
+  rentPayments: Record<string, unknown>[];
+  depositPaid: boolean;
+  leasePaid: boolean;
+  paymentComplete: boolean;
+  raw: Record<string, unknown>;
 }
 
 export interface RazorpayOrderDetails {
@@ -93,72 +109,61 @@ export async function getTenantOnboardingTimeline(
   onboardingId: Id,
 ): Promise<TenantOnboardingTimeline> {
   const id = requireId(onboardingId, 'Onboarding ID');
-  try {
-    const response = record(await apiGet<unknown>(`/tenant/onboarding/${id}/timeline`), 'timeline');
-    if (typeof response.currentStage !== 'string' || !Array.isArray(response.outstandingTasks)) {
-      throw new ApiError('parse', 'The onboarding timeline is missing its stage or outstanding tasks.');
-    }
-    const outstandingTasks = response.outstandingTasks.map(task => {
-      if (typeof task !== 'string') {
-        throw new ApiError('parse', 'The onboarding timeline contains an invalid outstanding task.');
-      }
-      return task;
-    });
-    const events = records(response.events, [], 'onboarding timeline event');
-    return {
-      currentStage: response.currentStage,
-      outstandingTasks,
-      events: events.map(event => ({
-        id: (event.id as string | number) ?? Math.random(),
-        stage: String(event.stage ?? 'ONBOARDING'),
-        action: String(event.action ?? 'UPDATED'),
-        createdAt: String(event.createdAt ?? ''),
-        ...(typeof event.message === 'string' ? { message: event.message } : {}),
-        ...(typeof event.status === 'string' ? { status: event.status } : {}),
-      })),
-    };
-  } catch (primaryErr) {
-    // Official fallback endpoints per Postman API Reference: /history and /onboarding
-    const [historyRes, trackerRes] = await Promise.all([
-      apiGet<unknown>(`/tenant/onboarding/${id}/history`).catch(() => null),
-      apiGet<unknown>(`/tenant/onboarding/${id}`).catch(() => null),
-    ]);
-    if (historyRes === null && trackerRes === null) {
-      throw primaryErr;
-    }
-    const historyList = unwrap(historyRes);
-    const rawEvents = Array.isArray(historyList)
-      ? historyList
-      : (historyList && typeof historyList === 'object' && Array.isArray((historyList as any).items))
-      ? (historyList as any).items
+  const [historyResult, trackerResult] = await Promise.allSettled([
+    apiGet<unknown>(`/tenant/onboarding/${id}/history`),
+    apiGet<unknown>(`/tenant/onboarding/${id}`),
+  ]);
+  if (historyResult.status === 'rejected' && trackerResult.status === 'rejected') {
+    throw trackerResult.reason ?? historyResult.reason;
+  }
+
+  const historyList =
+    historyResult.status === 'fulfilled' ? unwrap(historyResult.value) : undefined;
+  const rawEvents = Array.isArray(historyList)
+    ? historyList
+    : historyList && typeof historyList === 'object'
+      ? ((
+          (historyList as any).events ??
+          (historyList as any).history ??
+          (historyList as any).items ??
+          (historyList as any).records ??
+          []
+        ) as any[])
       : [];
-    const trackerObj = (unwrap(trackerRes) ?? {}) as Record<string, unknown>;
-    const lastEvent = rawEvents.length > 0 ? rawEvents[rawEvents.length - 1] : undefined;
-    const currentStage = String(
-      trackerObj.currentStage ??
+  const trackerObj = (
+    trackerResult.status === 'fulfilled' ? unwrap(trackerResult.value) ?? {} : {}
+  ) as Record<string, unknown>;
+  const lastEvent = rawEvents.length > 0 ? rawEvents[rawEvents.length - 1] : undefined;
+  const currentStage = String(
+    trackerObj.currentStage ??
       trackerObj.stage ??
       lastEvent?.stage ??
       lastEvent?.category ??
-      'UNKNOWN',
-    );
-    const nextAction = trackerObj.nextAction
-      ? [String(trackerObj.nextAction)]
-      : trackerRes === null
-        ? ['Current onboarding tasks could not be loaded.']
-        : [];
-    return {
-      currentStage,
-      outstandingTasks: nextAction,
-      events: rawEvents.map((evt: any, idx: number) => ({
-        id: evt.id ?? idx + 1,
-        stage: String(evt.stage ?? evt.category ?? 'UNKNOWN'),
-        action: String(evt.action ?? evt.type ?? 'UNKNOWN'),
-        createdAt: String(evt.createdAt ?? evt.timestamp ?? ''),
-        message: evt.message ?? evt.description ?? evt.notes,
-        status: evt.status,
-      })),
-    };
+      'APPLICATION',
+  );
+  const outstandingTasks: string[] = [];
+  if (Array.isArray(trackerObj.outstandingTasks)) {
+    trackerObj.outstandingTasks.forEach(item => {
+      if (typeof item === 'string' && item.trim()) outstandingTasks.push(item.trim());
+    });
   }
+  if (!outstandingTasks.length && trackerObj.nextAction) {
+    outstandingTasks.push(String(trackerObj.nextAction));
+  }
+  return {
+    currentStage,
+    outstandingTasks,
+    events: rawEvents.map((evt: any, idx: number) => ({
+      id: evt.id ?? idx + 1,
+      stage: String(evt.stage ?? evt.category ?? 'ONBOARDING'),
+      action: String(evt.action ?? evt.type ?? evt.eventType ?? 'UPDATED'),
+      createdAt: String(evt.createdAt ?? evt.timestamp ?? ''),
+      ...(typeof (evt.message ?? evt.description ?? evt.notes) === 'string'
+        ? { message: evt.message ?? evt.description ?? evt.notes }
+        : {}),
+      ...(typeof evt.status === 'string' ? { status: evt.status } : {}),
+    })),
+  };
 }
 
 function extractPaymentRecords(response: unknown): Record<string, unknown>[] {
@@ -166,12 +171,46 @@ function extractPaymentRecords(response: unknown): Record<string, unknown>[] {
   if (Array.isArray(unwrapped)) return unwrapped as Record<string, unknown>[];
   if (unwrapped && typeof unwrapped === 'object') {
     const rec = unwrapped as Record<string, unknown>;
+    const recordsFrom = (source: Record<string, unknown>) => {
+      const depositCandidates = [
+        source.entries,
+        source.paymentEntries,
+        source.depositEntries,
+        source.installments,
+        Array.isArray(source.payments) ? source.payments : undefined,
+        source.items,
+        source.content,
+        source.records,
+        source.paymentSchedule,
+        source.depositInstallments,
+      ];
+      const deposits =
+        depositCandidates.find(
+          (candidate): candidate is Record<string, unknown>[] =>
+            Array.isArray(candidate) && candidate.length > 0,
+        ) ?? [];
+      const rentPayments = Array.isArray(source.rentPayments)
+        ? source.rentPayments.map(item => {
+            const rent = item as Record<string, unknown>;
+            const rentId = rent.rentPaymentId ?? rent.id ?? rent.entryId;
+            return {
+              ...rent,
+              id: rent.id ?? rentId,
+              entryId: rent.entryId ?? rentId,
+              rentPaymentId: rentId,
+              isRentPayment: true,
+            };
+          })
+        : [];
+      return [...deposits, ...rentPayments];
+    };
+    const directRecords = recordsFrom(rec);
+    if (directRecords.length > 0) return directRecords;
     const candidates = [
       rec.entries,
       rec.paymentEntries,
       rec.depositEntries,
       rec.installments,
-      rec.rentPayments,
       rec.payments,
       rec.items,
       rec.content,
@@ -189,44 +228,189 @@ function extractPaymentRecords(response: unknown): Record<string, unknown>[] {
     }
     if (rec.tracker && typeof rec.tracker === 'object') {
       const trk = rec.tracker as Record<string, unknown>;
-      if (Array.isArray(trk.entries) && trk.entries.length > 0) return trk.entries as Record<string, unknown>[];
-      if (Array.isArray(trk.paymentEntries) && trk.paymentEntries.length > 0) return trk.paymentEntries as Record<string, unknown>[];
+      const trackerRecords = recordsFrom(trk);
+      if (trackerRecords.length > 0) return trackerRecords;
       if (trk.paymentPlan && typeof trk.paymentPlan === 'object') {
         const plan = trk.paymentPlan as Record<string, unknown>;
         if (Array.isArray(plan.entries) && plan.entries.length > 0) return plan.entries as Record<string, unknown>[];
         if (Array.isArray(plan.installments) && plan.installments.length > 0) return plan.installments as Record<string, unknown>[];
       }
+      if (trk.payments && typeof trk.payments === 'object') {
+        const trackerPaymentRecords = recordsFrom(
+          trk.payments as Record<string, unknown>,
+        );
+        if (trackerPaymentRecords.length > 0) return trackerPaymentRecords;
+      }
     }
     if (rec.application && typeof rec.application === 'object') {
       const app = rec.application as Record<string, unknown>;
-      if (Array.isArray(app.entries) && app.entries.length > 0) return app.entries as Record<string, unknown>[];
-      if (Array.isArray(app.paymentEntries) && app.paymentEntries.length > 0) return app.paymentEntries as Record<string, unknown>[];
+      const applicationRecords = recordsFrom(app);
+      if (applicationRecords.length > 0) return applicationRecords;
       if (app.paymentPlan && typeof app.paymentPlan === 'object') {
         const plan = app.paymentPlan as Record<string, unknown>;
         if (Array.isArray(plan.entries) && plan.entries.length > 0) return plan.entries as Record<string, unknown>[];
         if (Array.isArray(plan.installments) && plan.installments.length > 0) return plan.installments as Record<string, unknown>[];
       }
     }
-    if (Array.isArray(rec.entries)) return rec.entries as Record<string, unknown>[];
-    if (Array.isArray(rec.payments)) return rec.payments as Record<string, unknown>[];
-    if (Array.isArray(rec.rentPayments)) return rec.rentPayments as Record<string, unknown>[];
   }
   return [];
+}
+
+function normalizeTenantPaymentEntry(
+  payment: Record<string, unknown>,
+  index: number,
+): TenantPayment {
+  const rawId =
+    payment.entryId ??
+    payment.id ??
+    payment.paymentEntryId ??
+    payment.rentPaymentId ??
+    index + 1;
+  const amountDue = Number(payment.amountDue ?? payment.amount ?? payment.totalAmount ?? 0);
+  const isRentPayment = payment.isRentPayment === true || payment.rentPaymentId !== undefined;
+  const rawStatus = String(payment.status ?? payment.paymentStatus ?? '').trim().toUpperCase();
+  const isPaidStatus =
+    [
+      'PAID',
+      'CLEARED',
+      'COMPLETED',
+      'SETTLED',
+      'COLLECTED',
+      'CASH_COLLECTED',
+      'VERIFIED',
+      'SUCCESS',
+      'RECEIVED',
+      'CONFIRMED',
+      'APPROVED',
+    ].includes(rawStatus) ||
+    payment.paid === true ||
+    payment.isPaid === true ||
+    (amountDue > 0 && Number(payment.amountPaid ?? 0) >= amountDue) ||
+    Boolean(payment.receiptReference);
+
+  const status = isPaidStatus ? 'PAID' : rawStatus || 'DUE';
+  const amountPaid = Number(payment.amountPaid ?? (isPaidStatus ? amountDue : 0));
+  const description = String(
+    payment.description ??
+      payment.title ??
+      payment.type ??
+      (isRentPayment && payment.billingMonth ? `Rent ${payment.billingMonth}` : undefined) ??
+      (payment.installmentNumber
+        ? `Deposit Installment #${payment.installmentNumber}`
+        : `Payment Entry #${rawId}`),
+  );
+  const currency = String(payment.currency ?? 'INR');
+  const collectionMethod = String(payment.collectionMethod ?? '').toUpperCase();
+  const entryType = typeof payment.entryType === 'string' ? payment.entryType.trim().toUpperCase() : undefined;
+  const installmentNum = typeof payment.installmentNumber === 'number'
+    ? payment.installmentNumber
+    : Number.isFinite(Number(payment.installmentNumber)) && Number(payment.installmentNumber) > 0
+      ? Number(payment.installmentNumber)
+      : undefined;
+  const receiptReference = typeof payment.receiptReference === 'string' && payment.receiptReference.trim()
+    ? payment.receiptReference.trim()
+    : undefined;
+  const paidAt = typeof payment.paidAt === 'string' && payment.paidAt.trim()
+    ? payment.paidAt.trim()
+    : undefined;
+  return {
+    id: rawId as Id,
+    entryId: String(rawId),
+    ...(entryType ? { entryType } : {}),
+    ...(installmentNum !== undefined ? { installmentNumber: installmentNum } : {}),
+    description,
+    amountDue: Number.isFinite(amountDue) ? amountDue : 0,
+    amountPaid: Number.isFinite(amountPaid) ? amountPaid : 0,
+    currency,
+    status,
+    collectionMethod: collectionMethod || undefined,
+    ...(receiptReference ? { receiptReference } : {}),
+    ...(paidAt ? { paidAt } : {}),
+    ...(isRentPayment ? { isRentPayment: true, rentPaymentId: String(rawId) } : {}),
+    ...(typeof payment.dueDate === 'string' ? { dueDate: payment.dueDate } : {}),
+    ...(typeof payment.updatedAt === 'string' ? { updatedAt: payment.updatedAt } : {}),
+  };
+}
+
+export async function getTenantPaymentsSummary(
+  onboardingId: Id,
+): Promise<TenantPaymentsSummary> {
+  const id = requireId(onboardingId, 'Onboarding ID');
+  const response = await apiGet<unknown>(`/tenant/onboarding/${id}/payments`);
+  const unwrapped = unwrap(response);
+  const rec =
+    unwrapped && typeof unwrapped === 'object' && !Array.isArray(unwrapped)
+      ? (unwrapped as Record<string, unknown>)
+      : {};
+
+  const entryList = Array.isArray(unwrapped)
+    ? (unwrapped as Record<string, unknown>[])
+    : ([
+        rec.entries,
+        rec.paymentEntries,
+        rec.depositEntries,
+        rec.installments,
+        Array.isArray(rec.payments) ? rec.payments : undefined,
+        rec.items,
+        rec.content,
+        rec.records,
+        rec.paymentSchedule,
+        rec.depositInstallments,
+      ].find((c): c is Record<string, unknown>[] => Array.isArray(c)) ?? []);
+
+  const rentList = Array.isArray(rec.rentPayments)
+    ? (rec.rentPayments as Record<string, unknown>[])
+    : [];
+
+  const entries = entryList.map(normalizeTenantPaymentEntry);
+  const depositPlan =
+    rec.depositPlan && typeof rec.depositPlan === 'object' && !Array.isArray(rec.depositPlan)
+      ? (rec.depositPlan as Record<string, unknown>)
+      : null;
+  const leasePlan =
+    rec.leasePlan && typeof rec.leasePlan === 'object' && !Array.isArray(rec.leasePlan)
+      ? (rec.leasePlan as Record<string, unknown>)
+      : null;
+
+  const entriesAllPaid = entries.length > 0 && entries.every(e => e.status === 'PAID');
+  const depositPaid = Boolean(
+    rec.depositPaid === true ||
+      rec.depositComplete === true ||
+      (depositPlan && (depositPlan.paid === true || String(depositPlan.status ?? '').toUpperCase() === 'PAID')) ||
+      entriesAllPaid,
+  );
+  const leasePaid = Boolean(
+    rec.leasePaid === true ||
+      rec.leaseComplete === true ||
+      (leasePlan && (leasePlan.paid === true || String(leasePlan.status ?? '').toUpperCase() === 'PAID')) ||
+      entriesAllPaid,
+  );
+  const paymentComplete = Boolean(
+    rec.paymentComplete === true ||
+      rec.completed === true ||
+      entriesAllPaid ||
+      depositPaid ||
+      leasePaid,
+  );
+
+  return {
+    propertyType: String(rec.propertyType ?? '').trim().toUpperCase() || undefined,
+    depositPlan,
+    leasePlan,
+    entries,
+    rentPayments: rentList,
+    depositPaid,
+    leasePaid,
+    paymentComplete,
+    raw: rec,
+  };
 }
 
 export async function getTenantPayments(onboardingId: Id): Promise<TenantPayment[]> {
   const id = requireId(onboardingId, 'Onboarding ID');
   const candidateEndpoints = [
     `/tenant/onboarding/${id}/payments`,
-    `/admin/tenant-payments/${id}`,
-    `/admin/tenant-payments/${id}/entries`,
-    `/admin/tenant-payments/${id}/installments`,
-    `/admin/tenant-payments/${id}/deposit-config`,
-    `/admin/tenant-payments/entries`,
-    `/admin/tenant-applications/${id}`,
-    `/admin/tenant-onboarding/${id}`,
     `/tenant/onboarding/${id}`,
-    `/tenant/onboarding/${id}/timeline`,
     `/tenant/onboarding/${id}/payments/history`,
   ];
 
@@ -240,53 +424,11 @@ export async function getTenantPayments(onboardingId: Id): Promise<TenantPayment
         break;
       }
     } catch {
-      // Try next endpoint fallback
+      // Try next customer-safe endpoint fallback
     }
   }
 
-  return paymentRecords.map((payment, index) => {
-    const rawId = payment.entryId ?? payment.id ?? payment.paymentEntryId ?? (index + 1);
-    const amountDue = Number(payment.amountDue ?? payment.amount ?? payment.totalAmount ?? 0);
-    const rawStatus = String(payment.status ?? payment.paymentStatus ?? '').trim().toUpperCase();
-    const isPaidStatus = [
-      'PAID',
-      'CLEARED',
-      'COMPLETED',
-      'SETTLED',
-      'COLLECTED',
-      'CASH_COLLECTED',
-      'VERIFIED',
-      'SUCCESS',
-      'RECEIVED',
-      'CONFIRMED',
-      'APPROVED',
-    ].includes(rawStatus) || payment.paid === true || payment.isPaid === true ||
-      (amountDue > 0 && Number(payment.amountPaid ?? 0) >= amountDue) ||
-      Boolean(payment.receiptReference);
-
-    const status = isPaidStatus ? 'PAID' : (rawStatus || 'DUE');
-    const amountPaid = Number(payment.amountPaid ?? (isPaidStatus ? amountDue : 0));
-    const description = String(
-      payment.description ??
-      payment.title ??
-      payment.type ??
-      (payment.installmentNumber ? `Deposit Installment #${payment.installmentNumber}` : `Payment Entry #${rawId}`)
-    );
-    const currency = String(payment.currency ?? 'INR');
-    const collectionMethod = String(payment.collectionMethod ?? '').toUpperCase();
-    return {
-      id: rawId as Id,
-      entryId: String(rawId),
-      description,
-      amountDue: Number.isFinite(amountDue) ? amountDue : 0,
-      amountPaid: Number.isFinite(amountPaid) ? amountPaid : 0,
-      currency,
-      status,
-      collectionMethod: collectionMethod || undefined,
-      ...(typeof payment.dueDate === 'string' ? { dueDate: payment.dueDate } : {}),
-      ...(typeof payment.updatedAt === 'string' ? { updatedAt: payment.updatedAt } : {}),
-    };
-  });
+  return paymentRecords.map(normalizeTenantPaymentEntry);
 }
 
 export async function createTenantRazorpayOrder(
@@ -337,6 +479,21 @@ export async function getTenantRentPayments(): Promise<Record<string, unknown>[]
   return [];
 }
 
+export async function getTenantOnboardingRentPayments(
+  applicationId: Id,
+): Promise<Record<string, unknown>[]> {
+  const id = requireId(applicationId, 'Application ID');
+  const response = await apiGet<unknown>(`/tenant/onboarding/${id}/rent-payments`);
+  const unwrapped = unwrap(response);
+  if (Array.isArray(unwrapped)) return unwrapped as Record<string, unknown>[];
+  if (unwrapped && typeof unwrapped === 'object') {
+    const rec = unwrapped as Record<string, unknown>;
+    const list = rec.rentPayments ?? rec.items ?? rec.content ?? rec.records;
+    if (Array.isArray(list)) return list as Record<string, unknown>[];
+  }
+  return [];
+}
+
 export async function createTenantRentRazorpayOrder(
   rentPaymentId: Id,
 ): Promise<RazorpayOrderDetails> {
@@ -375,10 +532,46 @@ export async function getTenantLeaseDetails(applicationId: Id): Promise<Record<s
   return (unwrap(response) ?? {}) as Record<string, unknown>;
 }
 
-export async function getTenantPaymentHistory(applicationId: Id): Promise<Record<string, unknown>> {
+export async function getTenantPaymentHistory(applicationId: Id): Promise<Record<string, unknown>[]> {
   const id = requireId(applicationId, 'Application ID');
   const response = await apiGet<unknown>(`/tenant/onboarding/${id}/payments/history`);
-  return (unwrap(response) ?? {}) as Record<string, unknown>;
+  const unwrapped = unwrap(response);
+  if (Array.isArray(unwrapped)) {
+    return unwrapped as Record<string, unknown>[];
+  }
+  if (unwrapped && typeof unwrapped === 'object') {
+    const obj = unwrapped as Record<string, unknown>;
+    const combined: Record<string, unknown>[] = [];
+    const groups = [
+      { key: 'entries', category: 'PAYMENT_ENTRY' },
+      { key: 'paymentEntries', category: 'PAYMENT_ENTRY' },
+      { key: 'rentPayments', category: 'RENT_PAYMENT' },
+      { key: 'settlements', category: 'SETTLEMENT' },
+    ] as const;
+    let foundStructured = false;
+    for (const { key, category } of groups) {
+      const list = obj[key];
+      if (Array.isArray(list)) {
+        foundStructured = true;
+        for (const item of list) {
+          if (item && typeof item === 'object') {
+            combined.push({
+              historyCategory: category,
+              ...(item as Record<string, unknown>),
+            });
+          }
+        }
+      }
+    }
+    if (foundStructured) {
+      return combined;
+    }
+  }
+  return records(
+    response,
+    ['history', 'payments', 'items', 'content', 'records'],
+    'tenant payment history',
+  );
 }
 
 export async function getTenantOnboardingTracker(onboardingId: Id): Promise<Record<string, unknown>> {

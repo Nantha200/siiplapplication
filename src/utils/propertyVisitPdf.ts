@@ -17,7 +17,7 @@ function escapePdfText(value: string): string {
 
 export function createPropertyVisitsPdf(rows: PropertyVisitPdfRow[]): string {
   const lines = [
-    'SANTHOSH INFINITY INFRA - PROPERTY VISITS',
+    'INFONEST - PROPERTY VISITS',
     `Generated: ${new Date().toLocaleString()}`,
     `Total bookings: ${rows.length}`,
     '',

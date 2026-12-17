@@ -8,6 +8,7 @@ import {
   Modal,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   TextInput,
   useWindowDimensions,
@@ -32,6 +33,7 @@ import {
   Icon,
   LoadingView,
   NetworkBanner,
+  InfoNestBrand,
   OwnerContactCard,
   RemoteImage,
   Screen,
@@ -158,6 +160,7 @@ export function PropertyDashboardScreen() {
   const categoriesAnim = useRef(new Animated.Value(0)).current;
   const featuredAnim = useRef(new Animated.Value(0)).current;
   const whySIIPLAnim = useRef(new Animated.Value(0)).current;
+  const shimmerAnim = useRef(new Animated.Value(0.45)).current;
 
   useEffect(() => {
     // Run staggered entrance animations on mount
@@ -168,7 +171,16 @@ export function PropertyDashboardScreen() {
       Animated.spring(featuredAnim, { toValue: 1, friction: 6, tension: 70, useNativeDriver: true }),
       Animated.spring(whySIIPLAnim, { toValue: 1, friction: 6, tension: 70, useNativeDriver: true }),
     ]).start();
-  }, [headerAnim, bannerAnim, categoriesAnim, featuredAnim, whySIIPLAnim]);
+
+    const shimmerLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shimmerAnim, { toValue: 0.9, duration: 850, useNativeDriver: true }),
+        Animated.timing(shimmerAnim, { toValue: 0.45, duration: 850, useNativeDriver: true }),
+      ]),
+    );
+    shimmerLoop.start();
+    return () => shimmerLoop.stop();
+  }, [headerAnim, bannerAnim, categoriesAnim, featuredAnim, whySIIPLAnim, shimmerAnim]);
 
   // Listen to Watchlist store events to trigger the floating bottom heart popup animation
   useEffect(() => {
@@ -254,10 +266,28 @@ export function PropertyDashboardScreen() {
   }, [sales, rentals]);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [quickFilter, setQuickFilter] = useState<'ALL' | 'RENT' | 'LEASE' | '1BHK' | '2BHK' | '3BHK' | 'FURNISHED'>('ALL');
 
   const featuredRentals = useMemo(() => {
-    const list = (rentals ?? []).filter(isPropertyAvailableForCustomer);
+    let list = (rentals ?? []).filter(isPropertyAvailableForCustomer);
+    if (quickFilter === 'RENT') {
+      list = list.filter(p => (p.listingType || p.rentLeaseType)?.toUpperCase() === 'RENT');
+    } else if (quickFilter === 'LEASE') {
+      list = list.filter(p => (p.listingType || p.rentLeaseType)?.toUpperCase() === 'LEASE');
+    } else if (quickFilter === '1BHK') {
+      list = list.filter(p => String(p.bedroomType ?? '').toUpperCase().includes('1'));
+    } else if (quickFilter === '2BHK') {
+      list = list.filter(p => String(p.bedroomType ?? '').toUpperCase().includes('2'));
+    } else if (quickFilter === '3BHK') {
+      list = list.filter(p => String(p.bedroomType ?? '').toUpperCase().includes('3'));
+    } else if (quickFilter === 'FURNISHED') {
+      list = list.filter(p => String(p.furnishingType ?? '').toUpperCase().includes('FURNISHED') && !String(p.furnishingType ?? '').toUpperCase().includes('UNFURNISHED'));
+    }
+
     if (!searchQuery.trim()) {
+      if (quickFilter !== 'ALL') {
+        return list.slice(0, 10);
+      }
       // Latest 5 rent properties and latest 5 lease properties
       const rentItems = list
         .filter(p => (p.listingType || p.rentLeaseType)?.toUpperCase() === 'RENT')
@@ -275,9 +305,9 @@ export function PropertyDashboardScreen() {
       const about = (p.aboutProperty || '').toLowerCase();
       return title.includes(q) || area.includes(q) || city.includes(q) || about.includes(q);
     });
-  }, [rentals, searchQuery]);
+  }, [rentals, searchQuery, quickFilter]);
 
-  const isSearching = searchQuery.trim().length > 0;
+  const isSearching = searchQuery.trim().length > 0 || quickFilter !== 'ALL';
 
   // Handle Logout safely
   const handleLogout = async () => {
@@ -391,7 +421,7 @@ export function PropertyDashboardScreen() {
 
   return (
     <View style={styles.outerContainer}>
-      {/* 1. Fixed Header Bar: SIIPL Brand + Notification Bell + User Profile Chip + Search */}
+      {/* 1. Fixed Header Bar: InfoNest brand + Notification Bell + User Profile Chip + Search */}
       <Animated.View
         style={[
           styles.topBar,
@@ -409,21 +439,9 @@ export function PropertyDashboardScreen() {
           },
         ]}>
         <View style={styles.headerTopRow}>
-          {/* SIIPL Logo & Brand Name */}
+          {/* InfoNest brand */}
           <View style={styles.brandRow}>
-            <Image
-              source={require('../assets/logo.png')}
-              style={styles.logoImg}
-              resizeMode="contain"
-            />
-            <View style={styles.brandTextCol}>
-              <AppText variant="h3" color="#0F172A" style={styles.brandName}>
-                Santhosh
-              </AppText>
-              <AppText variant="caption" color="#64748B" style={styles.brandSub}>
-                Infra
-              </AppText>
-            </View>
+            <InfoNestBrand size={34} />
           </View>
 
           {/* Right Action Icons: Notification Bell & User Chip with Overflow Truncation */}
@@ -492,7 +510,7 @@ export function PropertyDashboardScreen() {
             ) : null}
             <Pressable
               style={styles.searchSlidersBtn}
-              onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}
+              onPress={() => nav.navigate('Tabs', { screen: 'LeaseTab' })}
               accessibilityRole="button"
               accessibilityLabel="Filter search options">
               <Icon name="sliders" size={16} color="#64748B" />
@@ -514,6 +532,46 @@ export function PropertyDashboardScreen() {
         }>
 
         <NetworkBanner />
+
+        {/* 2.5 Live Portfolio Trust Strip (NoBroker-style) */}
+        <Animated.View
+          style={[
+            styles.trustStripRow,
+            {
+              opacity: bannerAnim,
+              transform: [
+                {
+                  translateY: bannerAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [12, 0],
+                  }),
+                },
+              ],
+            },
+          ]}>
+          <Pressable
+            onPress={() => setQuickFilter(quickFilter === 'RENT' ? 'ALL' : 'RENT')}
+            style={[styles.trustPill, quickFilter === 'RENT' && { borderColor: activeTheme.primary, backgroundColor: '#EFF6FF' }]}>
+            <Icon name="home" size={13} color="#17365D" />
+            <AppText variant="caption" color="#0F172A" style={styles.trustPillText}>
+              {stats.rentCount || 0} Rent Homes
+            </AppText>
+          </Pressable>
+          <Pressable
+            onPress={() => setQuickFilter(quickFilter === 'LEASE' ? 'ALL' : 'LEASE')}
+            style={[styles.trustPill, quickFilter === 'LEASE' && { borderColor: '#940106', backgroundColor: '#F0FDFA' }]}>
+            <Icon name="fileText" size={13} color="#940106" />
+            <AppText variant="caption" color="#0F172A" style={styles.trustPillText}>
+              {stats.leaseCount || 0} Lease Homes
+            </AppText>
+          </Pressable>
+          <View style={styles.trustPill}>
+            <Icon name="shield" size={13} color="#940106" />
+            <AppText variant="caption" color="#940106" style={styles.trustPillText}>
+              100% Verified
+            </AppText>
+          </View>
+        </Animated.View>
 
         {/* 3. Hero Banner Card ("Find Your Perfect Home") - SCROLLABLE CAROUSEL */}
         <Animated.View
@@ -565,35 +623,44 @@ export function PropertyDashboardScreen() {
                   fadeDuration={200}
                 />
 
-                {/* Floating script accent on top right */}
-                <View style={styles.heroSloganWrap}>
-                  <AppText variant="caption" color="#475569" style={styles.heroSloganText}>
-                    {item.slogan}
-                  </AppText>
-                </View>
-
-                {/* Left Content Overlay with organic curved mask */}
+                {/* Left Clean White Content Panel with InfoNest Navy & Teal accents */}
                 <View style={styles.heroContentOverlay}>
-                  <View style={[styles.heroPillBadge, { backgroundColor: activeTheme.badgeBg }]}>
-                    <AppText variant="caption" color={activeTheme.primary} style={[styles.heroPillText, { color: activeTheme.primary }]}>
+                  <View style={styles.heroPillBadge}>
+                    <Animated.View
+                      style={[
+                        styles.heroPillDot,
+                        {
+                          opacity: shimmerAnim,
+                          transform: [
+                            {
+                              scale: shimmerAnim.interpolate({
+                                inputRange: [0.45, 0.9],
+                                outputRange: [0.85, 1.25],
+                              }),
+                            },
+                          ],
+                        },
+                      ]}
+                    />
+                    <AppText variant="caption" color="#17365D" style={styles.heroPillText}>
                       {item.badge}
                     </AppText>
                   </View>
 
                   <AppText variant="h1" color="#0F172A" style={styles.heroHeadline}>
                     {item.heading1}{'\n'}
-                    <AppText variant="h1" color={activeTheme.primary} style={[styles.heroHeadlineOrange, { color: activeTheme.primary }]}>
+                    <AppText variant="h1" color="#17365D" style={styles.heroHeadlineAccent}>
                       {item.heading2}
                     </AppText>
                   </AppText>
 
-                  <AppText variant="caption" color="#64748B" style={styles.heroSubtitle}>
+                  <AppText variant="caption" color="#475569" style={styles.heroSubtitle}>
                     {item.subtitle}
                   </AppText>
 
                   <Pressable
-                    style={[styles.exploreBtn, { backgroundColor: activeTheme.primary }]}
-                    onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}
+                    style={styles.exploreBtn}
+                    onPress={() => nav.navigate('Tabs', { screen: 'LeaseTab' })}
                     accessibilityRole="button"
                     accessibilityLabel="Explore Properties">
                     <AppText variant="label" color="#FFFFFF" style={styles.exploreBtnText}>
@@ -637,10 +704,10 @@ export function PropertyDashboardScreen() {
             },
           ]}>
           <View style={styles.categoryGrid}>
-            {/* Rent Card (Exact Lentown Architecture Card with Integrated Cutout House & Plus Button) */}
+            {/* Rent Category Card - Bright photo with crisp frosted text card */}
             <Pressable
               style={[styles.categoryCard, styles.rentCategoryCard]}
-              onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}
+              onPress={() => nav.navigate('Tabs', { screen: 'LeaseTab' })}
               accessibilityRole="button"
               accessibilityLabel={`Rent Category, ${stats.rentCount || 13} Properties`}>
               <Image
@@ -648,26 +715,32 @@ export function PropertyDashboardScreen() {
                 style={StyleSheet.absoluteFill}
                 resizeMode="cover"
               />
-              {/* Top Text Info: Title & Location */}
-              <View style={styles.catHeaderCol}>
-                <AppText variant="h3" color="#FFFFFF" style={styles.catHeaderTitle}>
-                  Rent
-                </AppText>
-                <View style={styles.catLocationRow}>
-                  <Icon name="mapPin" size={11} color="#CBD5E1" />
-                  <AppText variant="caption" color="#CBD5E1" style={styles.catLocationText}>
-                    {stats.rentCount || 13} Properties
+              <View style={styles.catGlassBox}>
+                <View style={styles.catBadgeNavy}>
+                  <Icon name="home" size={11} color="#17365D" />
+                  <AppText variant="caption" color="#17365D" style={styles.catBadgeText}>
+                    MONTHLY
                   </AppText>
                 </View>
+                <AppText variant="h3" color="#0F172A" style={styles.catHeaderTitle}>
+                  Rent Homes
+                </AppText>
+                <AppText variant="caption" color="#475569" style={styles.catCountText} numberOfLines={1}>
+                  {stats.rentCount || 0} Available Listings
+                </AppText>
               </View>
 
-              {/* Floating Circular Plus Action Button at bottom-left */}
-              <View style={styles.catPlusCircleWhite}>
-                <Icon name="plus" size={14} color="#0F172A" strokeWidth={2.5} />
+              <View style={styles.catFooterRow}>
+                <View style={styles.catCtaPillNavy}>
+                  <AppText variant="caption" color="#FFFFFF" style={styles.catCtaText}>
+                    Browse
+                  </AppText>
+                  <Icon name="arrowRight" size={12} color="#FFFFFF" strokeWidth={2.5} />
+                </View>
               </View>
             </Pressable>
 
-            {/* Lease Card (Exact Pullover Architecture Card with Integrated Chalet Villa & Dark Plus Button) */}
+            {/* Lease Category Card - Bright photo with crisp frosted text card */}
             <Pressable
               style={[styles.categoryCard, styles.leaseCategoryCard]}
               onPress={() => nav.navigate('Tabs', { screen: 'LeaseTab' })}
@@ -678,22 +751,28 @@ export function PropertyDashboardScreen() {
                 style={StyleSheet.absoluteFill}
                 resizeMode="cover"
               />
-              {/* Top Text Info: Title & Location */}
-              <View style={styles.catHeaderCol}>
-                <AppText variant="h3" color="#0F172A" style={styles.catHeaderTitle}>
-                  Lease
-                </AppText>
-                <View style={styles.catLocationRow}>
-                  <Icon name="mapPin" size={11} color="#64748B" />
-                  <AppText variant="caption" color="#64748B" style={styles.catLocationText}>
-                    {stats.leaseCount || 5} Properties
+              <View style={styles.catGlassBox}>
+                <View style={styles.catBadgeTeal}>
+                  <Icon name="fileText" size={11} color="#940106" />
+                  <AppText variant="caption" color="#940106" style={styles.catBadgeText}>
+                    FIXED TERM
                   </AppText>
                 </View>
+                <AppText variant="h3" color="#0F172A" style={styles.catHeaderTitle}>
+                  Lease Homes
+                </AppText>
+                <AppText variant="caption" color="#475569" style={styles.catCountText} numberOfLines={1}>
+                  {stats.leaseCount || 0} Available Listings
+                </AppText>
               </View>
 
-              {/* Floating Circular Plus Action Button at bottom-left */}
-              <View style={styles.catPlusCircleDark}>
-                <Icon name="plus" size={14} color="#FFFFFF" strokeWidth={2.5} />
+              <View style={styles.catFooterRow}>
+                <View style={styles.catCtaPillTealBtn}>
+                  <AppText variant="caption" color="#FFFFFF" style={styles.catCtaText}>
+                    Browse
+                  </AppText>
+                  <Icon name="arrowRight" size={12} color="#FFFFFF" strokeWidth={2.5} />
+                </View>
               </View>
             </Pressable>
 
@@ -709,19 +788,24 @@ export function PropertyDashboardScreen() {
                   style={StyleSheet.absoluteFill}
                   resizeMode="cover"
                 />
-                <View style={styles.catHeaderCol}>
-                  <AppText variant="h3" color="#FFFFFF" style={styles.catHeaderTitle}>
-                    Post Property
-                  </AppText>
-                  <View style={styles.catLocationRow}>
-                    <Icon name="plusCircle" size={11} color="#DDD6FE" />
-                    <AppText variant="caption" color="#DDD6FE" style={styles.catLocationText}>
-                      For Owners
+                <View style={styles.catGlassBox}>
+                  <View style={styles.catBadgeNavy}>
+                    <Icon name="plusCircle" size={11} color="#17365D" />
+                    <AppText variant="caption" color="#17365D" style={styles.catBadgeText}>
+                      OWNER
                     </AppText>
                   </View>
+                  <AppText variant="h3" color="#0F172A" style={styles.catHeaderTitle}>
+                    Post Listing
+                  </AppText>
+                  <AppText variant="caption" color="#475569" style={styles.catCountText} numberOfLines={1}>
+                    List Rent / Lease
+                  </AppText>
                 </View>
-                <View style={[styles.catPlusCircleWhite, { backgroundColor: '#7C3AED' }]}>
-                  <Icon name="plus" size={14} color="#FFFFFF" strokeWidth={2.5} />
+                <View style={styles.catFooterRow}>
+                  <View style={styles.catCtaPillTeal}>
+                    <Icon name="plus" size={13} color="#FFFFFF" strokeWidth={2.5} />
+                  </View>
                 </View>
               </Pressable>
             ) : null}
@@ -746,12 +830,17 @@ export function PropertyDashboardScreen() {
           ]}>
           <View style={styles.sectionTitleWithOrangeBar}>
             <View style={styles.orangeBar} />
-            <AppText variant="h2" color="#0F172A" style={styles.featuredSectionHeading}>
-              Featured Properties
-            </AppText>
+            <View>
+              <AppText variant="h2" color="#0F172A" style={styles.featuredSectionHeading}>
+                Featured Properties
+              </AppText>
+              <AppText variant="caption" color="#64748B" style={{ fontSize: 11 }}>
+                {featuredRentals.length} {featuredRentals.length === 1 ? 'home' : 'homes'} matching
+              </AppText>
+            </View>
           </View>
           <Pressable
-            onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}
+            onPress={() => nav.navigate('Tabs', { screen: 'LeaseTab' })}
             accessibilityRole="button"
             accessibilityLabel="View All Featured Properties"
             style={styles.viewAllRow}>
@@ -762,11 +851,69 @@ export function PropertyDashboardScreen() {
           </Pressable>
         </Animated.View>
 
-        {/* 6. Featured Properties Horizontal Cards Showcase with Spring Entry */}
+        {/* Quick Discovery Filter Pills */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.quickFilterRow}>
+          {([
+            { key: 'ALL', label: 'All Homes' },
+            { key: 'RENT', label: 'For Rent' },
+            { key: 'LEASE', label: 'For Lease' },
+            { key: '1BHK', label: '1 BHK' },
+            { key: '2BHK', label: '2 BHK' },
+            { key: '3BHK', label: '3 BHK' },
+            { key: 'FURNISHED', label: 'Furnished' },
+          ] as const).map(chip => {
+            const active = quickFilter === chip.key;
+            return (
+              <Pressable
+                key={chip.key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                onPress={() => setQuickFilter(chip.key)}
+                style={[
+                  styles.quickFilterChip,
+                  active && { backgroundColor: activeTheme.primary, borderColor: activeTheme.primary },
+                ]}>
+                <AppText
+                  variant="caption"
+                  color={active ? '#FFFFFF' : '#334155'}
+                  style={{ fontWeight: active ? '700' : '600' }}>
+                  {chip.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {/* 6. Featured Properties Horizontal Cards Showcase with Skeleton Shimmer */}
         {loadingRentals && !rentals ? (
-          <View style={styles.carouselLoading}>
-            <LoadingView label="Loading featured properties..." />
-          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.featuredHorizontalScroll}>
+            {[0, 1].map(idx => (
+              <Animated.View
+                key={`skel-${idx}`}
+                style={[
+                  styles.skeletonCard,
+                  { width: Math.min(Math.max(screenWidth - 76, 260), 296), opacity: shimmerAnim },
+                ]}>
+                <View style={styles.skeletonImage} />
+                <View style={styles.skeletonBody}>
+                  <View style={[styles.skeletonLine, { width: '52%', height: 18 }]} />
+                  <View style={[styles.skeletonLine, { width: '84%', height: 14 }]} />
+                  <View style={[styles.skeletonLine, { width: '64%', height: 12 }]} />
+                  <View style={styles.skeletonChipRow}>
+                    <View style={styles.skeletonChip} />
+                    <View style={styles.skeletonChip} />
+                    <View style={styles.skeletonChip} />
+                  </View>
+                </View>
+              </Animated.View>
+            ))}
+          </ScrollView>
         ) : rentalsError && (!rentals || rentals.length === 0) ? (
           <View style={styles.errorContainer}>
             <ErrorView error={rentalsError} onRetry={reloadRentals} />
@@ -797,7 +944,7 @@ export function PropertyDashboardScreen() {
               keyExtractor={item => `featured-prop-${item.id}`}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.featuredHorizontalScroll}
-              renderItem={({ item, index }) => {
+              renderItem={({ item }) => {
                 const directImage =
                   (typeof item.primaryImageUrl === 'string' && item.primaryImageUrl) ||
                   (typeof item.imageUrl === 'string' && item.imageUrl) ||
@@ -822,17 +969,23 @@ export function PropertyDashboardScreen() {
 
                 const imgUrl = mediaUrl || '';
                 const isLease = (item.listingType || item.rentLeaseType)?.toUpperCase() === 'LEASE';
-                const price = (isLease ? item.leaseAmount : item.monthlyRent) || (index === 0 ? 65000 : 45000);
-                const priceText = formatCurrency(price);
-                const locationText = [item.area, item.city].filter(Boolean).join(', ') || (index === 0 ? 'OMR, Chennai' : 'Anna Nagar, Chennai');
-                const title = item.aboutProperty || (index === 0 ? 'Luxury Villa' : 'Premium Apartment');
-                const bhk = item.bedroomType || `${index === 0 ? 4 : 3} BHK`;
-                const baths = item.bathrooms ? `${item.bathrooms} Bath` : `${index === 0 ? 4 : 3} Bath`;
-                const sqft = item.builtUpArea ? `${item.builtUpArea} sqft` : `${index === 0 ? '3,500' : '2,200'} sqft`;
+                const rawPrice = isLease ? item.leaseAmount : item.monthlyRent;
+                const price = typeof rawPrice === 'number' && rawPrice > 0 ? rawPrice : 0;
+                const priceText = price > 0 ? formatCurrency(price) : 'Price on request';
+                const locationText = [item.area, item.city].filter(Boolean).join(', ') || 'Verified Location';
+                const bhk = item.bedroomType || 'Residential';
+                const rawTitle = (item.aboutProperty || '').trim();
+                const title =
+                  rawTitle && rawTitle.length <= 42
+                    ? rawTitle
+                    : `${bhk} ${item.propertyType || (isLease ? 'Lease Home' : 'Rental Home')}`;
+                const baths = item.bathrooms ? `${item.bathrooms} Bath` : null;
+                const sqft = item.builtUpArea ? `${item.builtUpArea} sqft` : null;
+                const cardWidth = Math.min(Math.max(screenWidth - 76, 260), 296);
 
                 return (
                   <Card
-                    style={styles.featuredPropertyCard}
+                    style={[styles.featuredPropertyCard, { width: cardWidth }]}
                     onPress={() =>
                       nav.navigate('RentDetail', {
                         id: item.id,
@@ -840,8 +993,8 @@ export function PropertyDashboardScreen() {
                         initialImageUrl: imgUrl || undefined,
                       })
                     }
-                    accessibilityLabel={`${title}, ${priceText} per month in ${locationText}`}>
-                    {/* Image Container with Badges */}
+                    accessibilityLabel={`${title}, ${priceText} in ${locationText}`}>
+                    {/* Image Container with Brand Badges */}
                     <View style={styles.cardImageContainer}>
                       <RemoteImage
                         uri={imgUrl}
@@ -851,13 +1004,13 @@ export function PropertyDashboardScreen() {
                         aspectRatio={16 / 10}
                       />
 
-                      {/* Category Pill: For Rent (orange) or For Lease (blue) */}
+                      {/* Category Pill: InfoNest Navy (Rent) / Teal (Lease) */}
                       <View style={[styles.badgePill, isLease ? styles.badgePillLease : styles.badgePillRent]}>
                         <AppText
                           variant="caption"
-                          color={isLease ? '#0284C7' : '#730000'}
+                          color="#FFFFFF"
                           style={styles.badgePillText}>
-                          {isLease ? 'For Lease' : 'For Rent'}
+                          {isLease ? 'FOR LEASE' : 'FOR RENT'}
                         </AppText>
                       </View>
 
@@ -879,59 +1032,65 @@ export function PropertyDashboardScreen() {
                       </View>
                     </View>
 
-                    {/* Card Information */}
+                    {/* Clean Architectural Card Information */}
                     <View style={styles.cardContent}>
-                      {/* Title & Arrow Row */}
+                      {/* Price First + Arrow Action */}
                       <View style={styles.cardTitleRow}>
-                        <AppText variant="h3" color="#0F172A" style={styles.cardTitle} numberOfLines={1}>
-                          {title}
-                        </AppText>
+                        <View style={styles.cardPriceRow}>
+                          <AppText variant="h2" color="#17365D" style={styles.cardPriceValue}>
+                            {priceText}
+                          </AppText>
+                          {price > 0 ? (
+                            <AppText variant="caption" color="#64748B" style={styles.cardPriceUnit}>
+                              {isLease ? ' / lease' : ' / mo'}
+                            </AppText>
+                          ) : null}
+                        </View>
                         <View style={styles.cardArrowCircle}>
-                          <Icon name="arrowRight" size={13} color={activeTheme.primary} />
+                          <Icon name="arrowRight" size={14} color="#17365D" strokeWidth={2.3} />
                         </View>
                       </View>
 
+                      {/* Property Title */}
+                      <AppText variant="h3" color="#0F172A" style={styles.cardTitle} numberOfLines={1}>
+                        {title}
+                      </AppText>
+
                       {/* Location Row */}
                       <View style={styles.cardLocRow}>
-                        <Icon name="mapPin" size={13} color="#94A3B8" />
-                        <AppText variant="caption" color="#64748B" style={styles.cardLocText} numberOfLines={1}>
+                        <Icon name="mapPin" size={13} color="#940106" />
+                        <AppText variant="caption" color="#475569" style={styles.cardLocText} numberOfLines={1}>
                           {locationText}
                         </AppText>
                       </View>
 
-                      {/* Price Row */}
-                      <View style={styles.cardPriceRow}>
-                        <AppText variant="h2" color={activeTheme.primary} style={[styles.cardPriceValue, { color: activeTheme.primary }]}>
-                          {priceText}
-                        </AppText>
-                        <AppText variant="caption" color="#64748B" style={styles.cardPriceUnit}>
-                          {isLease ? ' / lease' : ' / month'}
-                        </AppText>
-                      </View>
-
-                      <View style={styles.cardDivider} />
-
-                      {/* Specs Row: BHK | Bath | Sqft */}
+                      {/* Spec Chips Row: BHK | Bath | Sqft */}
                       <View style={styles.cardSpecsRow}>
-                        <View style={styles.specItem}>
-                          <Icon name="bed" size={13} color="#64748B" />
-                          <AppText variant="caption" color="#64748B" style={styles.specText}>
+                        <View style={styles.specChip}>
+                          <Icon name="bed" size={12} color="#17365D" />
+                          <AppText variant="caption" color="#17365D" style={styles.specText}>
                             {bhk}
                           </AppText>
                         </View>
-                        <View style={styles.specItem}>
-                          <Icon name="bath" size={13} color="#64748B" />
-                          <AppText variant="caption" color="#64748B" style={styles.specText}>
-                            {baths}
-                          </AppText>
-                        </View>
-                        <View style={styles.specItem}>
-                          <Icon name="maximize" size={13} color="#64748B" />
-                          <AppText variant="caption" color="#64748B" style={styles.specText}>
-                            {sqft}
-                          </AppText>
-                        </View>
+                        {baths ? (
+                          <View style={styles.specChip}>
+                            <Icon name="bath" size={12} color="#17365D" />
+                            <AppText variant="caption" color="#17365D" style={styles.specText}>
+                              {baths}
+                            </AppText>
+                          </View>
+                        ) : null}
+                        {sqft ? (
+                          <View style={styles.specChip}>
+                            <Icon name="maximize" size={12} color="#17365D" />
+                            <AppText variant="caption" color="#17365D" style={styles.specText}>
+                              {sqft}
+                            </AppText>
+                          </View>
+                        ) : null}
                       </View>
+
+                      <View style={styles.cardDivider} />
 
                       {/* Owner Contact (Free unlocks for first 5) */}
                       <OwnerContactCard
@@ -951,7 +1110,7 @@ export function PropertyDashboardScreen() {
           </Animated.View>
         )}
 
-        {/* 7. Why Choose SIIPL? Trust Strip from Reference Design */}
+        {/* 7. Why Choose InfoNest? Trust Strip from Reference Design */}
         <Animated.View
           style={[
             styles.whyChooseWrap,
@@ -970,7 +1129,7 @@ export function PropertyDashboardScreen() {
           <View style={styles.whyChooseCard}>
             <View style={styles.whyChooseLeft}>
               <AppText variant="label" color="#0F172A" style={styles.whyChooseTitle}>
-                Why Choose SIIPL?
+                Why Choose InfoNest?
               </AppText>
               <AppText variant="caption" color="#64748B" style={styles.whyChooseSubtitle}>
                 Your trusted partner in finding the right property, every time.
@@ -1013,7 +1172,7 @@ export function PropertyDashboardScreen() {
         <View style={styles.secondaryBannerWrap}>
           <Card
             style={styles.secondaryBannerCard}
-            onPress={() => nav.navigate('Tabs', { screen: 'RentTab' })}>
+            onPress={() => nav.navigate('Tabs', { screen: 'LeaseTab' })}>
             <View style={styles.secondaryBannerRow}>
               <View style={styles.secondaryBannerLeft}>
                 <View style={styles.secondaryBannerTagRow}>
@@ -1071,7 +1230,7 @@ export function PropertyDashboardScreen() {
                   {session?.user?.email || session?.user?.phone || 'Logged in'}
                 </AppText>
                 <View style={styles.rolePill}>
-                  <AppText variant="caption" color="#730000" style={styles.rolePillText}>
+                  <AppText variant="caption" color="#17365D" style={styles.rolePillText}>
                     {session?.user?.role || 'CUSTOMER'}
                   </AppText>
                 </View>
@@ -1185,10 +1344,10 @@ export function PropertyDashboardScreen() {
                   })()}
                 </AppText>
                 <AppText variant="caption" color="#64748B">
-                  {session?.user?.email || session?.user?.phone || 'user@siipl.com'}
+                  {session?.user?.email || session?.user?.phone || 'No contact provided'}
                 </AppText>
                 <View style={styles.accountRoleTag}>
-                  <AppText variant="caption" color="#730000" style={styles.accountRoleTagText}>
+                  <AppText variant="caption" color="#17365D" style={styles.accountRoleTagText}>
                     {session?.user?.role ? session.user.role.toUpperCase() : 'CUSTOMER'}
                   </AppText>
                 </View>
@@ -1220,7 +1379,7 @@ export function PropertyDashboardScreen() {
                 <View style={styles.accountInfoTextCol}>
                   <AppText variant="caption" color="#64748B">Email Address</AppText>
                   <AppText variant="label" color="#0F172A">
-                    {session?.user?.email || 'user@siipl.com'}
+                    {session?.user?.email || 'Email not provided'}
                   </AppText>
                 </View>
               </View>
@@ -1231,7 +1390,7 @@ export function PropertyDashboardScreen() {
                 </View>
                 <View style={styles.accountInfoTextCol}>
                   <AppText variant="caption" color="#64748B">Account Status</AppText>
-                  <AppText variant="label" color="#16A34A">
+                  <AppText variant="label" color="#940106">
                     Active & Verified
                   </AppText>
                 </View>
@@ -1268,7 +1427,7 @@ export function PropertyDashboardScreen() {
                 style={styles.accountSwitchAccountBtn}
                 onPress={() => {
                   setShowAccountModal(false);
-                  nav.navigate('AuthPortal');
+                  nav.navigate('AuthPortal', { role: 'USER', initialTab: 'login' });
                 }}>
                 <Icon name="shield" size={16} color="#0F2038" />
                 <AppText variant="label" color="#0F2038" style={styles.accountSwitchText}>
@@ -1429,7 +1588,7 @@ export function PropertyDashboardScreen() {
         onClose={() => setShowWelcomePopup(false)}
         onSelectRent={() => {
           setShowWelcomePopup(false);
-          nav.navigate('Tabs', { screen: 'RentTab' });
+          nav.navigate('Tabs', { screen: 'LeaseTab' });
         }}
         onSelectLease={() => {
           setShowWelcomePopup(false);
@@ -1466,25 +1625,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  logoImg: {
-    width: 36,
-    height: 36,
-  },
-  brandTextCol: {
-    justifyContent: 'center',
-  },
-  brandName: {
-    fontSize: 16,
-    fontWeight: '800',
-    lineHeight: 18,
-    color: '#0F172A',
-  },
-  brandSub: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#64748B',
-    lineHeight: 14,
-  },
   headerRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1510,7 +1650,7 @@ const styles = StyleSheet.create({
     height: 17,
     paddingHorizontal: 4,
     borderRadius: 9,
-    backgroundColor: '#730000',
+    backgroundColor: '#940106',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1664,62 +1804,64 @@ const styles = StyleSheet.create({
   },
   heroCard: {
     position: 'relative',
-    height: 230,
-    borderRadius: 24,
+    height: 224,
+    borderRadius: 22,
     overflow: 'hidden',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E2E8F0',
+    shadowColor: '#17365D',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
+    elevation: 5,
   },
   heroCardBgImage: {
     position: 'absolute',
     right: 0,
     top: 0,
     bottom: 0,
-    width: '65%',
-  },
-  heroSloganWrap: {
-    position: 'absolute',
-    top: 14,
-    right: 16,
-    zIndex: 5,
-  },
-  heroSloganText: {
-    fontSize: 10,
-    fontWeight: '700',
-    fontStyle: 'italic',
-    textAlign: 'right',
-    color: '#334155',
-    lineHeight: 13,
+    width: '56%',
   },
   heroContentOverlay: {
     position: 'absolute',
     left: 0,
     top: 0,
     bottom: 0,
-    width: '62%',
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
-    borderTopLeftRadius: 24,
-    borderBottomLeftRadius: 24,
-    borderTopRightRadius: 60,
-    borderBottomRightRadius: 20,
+    width: '64%',
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    borderTopLeftRadius: 22,
+    borderBottomLeftRadius: 22,
+    borderTopRightRadius: 48,
+    borderBottomRightRadius: 18,
     padding: spacing.md,
     justifyContent: 'center',
     zIndex: 4,
   },
   heroPillBadge: {
-    backgroundColor: '#FFF7ED',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#EEF4FA',
+    borderWidth: 1,
+    borderColor: '#D4E1F0',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
     alignSelf: 'flex-start',
-    marginBottom: 6,
+    marginBottom: 8,
+  },
+  heroPillDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#940106',
   },
   heroPillText: {
     fontSize: 9,
     fontWeight: '800',
-    color: '#730000',
-    letterSpacing: 0.5,
+    color: '#17365D',
+    letterSpacing: 0.6,
   },
   heroHeadline: {
     fontSize: 20,
@@ -1728,34 +1870,35 @@ const styles = StyleSheet.create({
     color: '#0F172A',
     marginBottom: 4,
   },
-  heroHeadlineOrange: {
-    color: '#730000',
+  heroHeadlineAccent: {
+    color: '#17365D',
+    fontWeight: '900',
   },
   heroSubtitle: {
-    fontSize: 10,
-    lineHeight: 14,
-    color: '#64748B',
-    marginBottom: 10,
+    fontSize: 11,
+    lineHeight: 15,
+    color: '#475569',
+    marginBottom: 12,
   },
   exploreBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#730000',
+    backgroundColor: '#17365D',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: radius.pill,
     alignSelf: 'flex-start',
     gap: 6,
     marginBottom: 10,
-    shadowColor: '#730000',
+    shadowColor: '#17365D',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.18,
     shadowRadius: 4,
     elevation: 3,
   },
   exploreBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 11.5,
+    fontWeight: '800',
     color: '#FFFFFF',
   },
   heroDotsRow: {
@@ -1770,8 +1913,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#CBD5E1',
   },
   heroDotActive: {
-    width: 16,
-    backgroundColor: '#730000',
+    width: 18,
+    backgroundColor: '#940106',
     borderRadius: 3,
   },
   categorySection: {
@@ -1785,50 +1928,79 @@ const styles = StyleSheet.create({
   },
   categoryCard: {
     flex: 1,
-    height: 155,
-    borderRadius: 24,
-    padding: 14,
+    minHeight: 158,
+    borderRadius: 20,
+    padding: 12,
     position: 'relative',
     overflow: 'hidden',
     justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
   },
   rentCategoryCard: {
-    backgroundColor: '#3E3735', // Charcoal dark brown/slate theme like 'Lentown' card in image
-    shadowColor: '#1E1B18',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.16,
-    shadowRadius: 10,
-    elevation: 6,
-  },
-  postPropertyCategoryCard: {
-    backgroundColor: '#3E3735',
-    shadowColor: '#1E1B18',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.16,
-    shadowRadius: 10,
-    elevation: 6,
-  },
-  catCardOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.25)',
-  },
-  leaseCategoryCard: {
-    backgroundColor: '#F5F2DF', // Warm off-white/cream theme like 'Pullover' card in image
-    shadowColor: '#78716C',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DCE5F0',
+    shadowColor: '#17365D',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.1,
     shadowRadius: 8,
     elevation: 4,
-    borderWidth: 1,
-    borderColor: '#E8E4CE',
   },
-  catHeaderCol: {
+  postPropertyCategoryCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DCE5F0',
+    shadowColor: '#17365D',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  leaseCategoryCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBEAE3',
+    shadowColor: '#17365D',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  catGlassBox: {
     zIndex: 2,
     alignItems: 'flex-start',
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(255, 255, 255, 0.93)',
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.98)',
+  },
+  catBadgeNavy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EEF4FA',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    marginBottom: 6,
+  },
+  catBadgeTeal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FDF2F2',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    marginBottom: 6,
+  },
+  catBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.5,
   },
   catHeaderTitle: {
     fontSize: 16,
@@ -1836,51 +2008,46 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     letterSpacing: -0.3,
   },
-  catLocationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
+  catCountText: {
+    fontSize: 11.5,
+    fontWeight: '600',
     marginTop: 2,
   },
-  catLocationText: {
+  catFooterRow: {
+    zIndex: 3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  catCtaPillNavy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#17365D',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 99,
+  },
+  catCtaPillTealBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#940106',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 99,
+  },
+  catCtaPillTeal: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#940106',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  catCtaText: {
     fontSize: 11,
-    fontWeight: '500',
-  },
-  catHouseImage: {
-    position: 'absolute',
-    right: -12,
-    bottom: -10,
-    width: 125,
-    height: 125,
-    zIndex: 1,
-  },
-  catPlusCircleWhite: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 3,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  catPlusCircleDark: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#1E1B18',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 3,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 4,
+    fontWeight: '800',
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -1899,7 +2066,7 @@ const styles = StyleSheet.create({
     width: 4,
     height: 18,
     borderRadius: 2,
-    backgroundColor: '#730000',
+    backgroundColor: '#940106',
   },
   featuredSectionHeading: {
     fontSize: 18,
@@ -1914,7 +2081,7 @@ const styles = StyleSheet.create({
   viewAllText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#730000',
+    color: '#17365D',
   },
   featuredHorizontalScroll: {
     paddingHorizontal: spacing.lg,
@@ -1922,53 +2089,58 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   featuredPropertyCard: {
-    width: 270,
     borderRadius: 20,
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#DCE5F0',
     padding: 0,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 3,
+    shadowColor: '#17365D',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 4,
   },
   cardImageContainer: {
     position: 'relative',
     width: '100%',
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#EEF4FA',
   },
   cardImage: {
     width: '100%',
   },
   badgePill: {
     position: 'absolute',
-    top: 10,
-    left: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    top: 12,
+    left: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 8,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.16,
+    shadowRadius: 4,
+    elevation: 3,
   },
   badgePillRent: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#17365D',
   },
   badgePillLease: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#940106',
   },
   badgePillText: {
     fontSize: 10,
     fontWeight: '800',
+    letterSpacing: 0.4,
   },
   heartBtnWrapper: {
     position: 'absolute',
-    top: 8,
-    right: 8,
+    top: 10,
+    right: 10,
     zIndex: 10,
   },
   cardContent: {
-    padding: spacing.md,
+    padding: 14,
   },
   cardTitleRow: {
     flexDirection: 'row',
@@ -1978,64 +2150,68 @@ const styles = StyleSheet.create({
   },
   cardTitle: {
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '700',
     color: '#0F172A',
-    flex: 1,
-    paddingRight: 6,
+    marginBottom: 4,
   },
   cardArrowCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: '#FFF7ED',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#EEF4FA',
     alignItems: 'center',
     justifyContent: 'center',
   },
   cardLocRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginBottom: 8,
+    gap: 5,
+    marginBottom: 10,
   },
   cardLocText: {
-    fontSize: 11,
-    color: '#64748B',
+    fontSize: 12,
+    color: '#475569',
     flex: 1,
   },
   cardPriceRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    marginBottom: 8,
   },
   cardPriceValue: {
-    fontSize: 18,
+    fontSize: 18.5,
     fontWeight: '900',
-    color: '#730000',
+    color: '#17365D',
   },
   cardPriceUnit: {
-    fontSize: 11,
+    fontSize: 11.5,
+    fontWeight: '600',
     color: '#64748B',
   },
   cardDivider: {
     height: 1,
-    backgroundColor: '#F1F5F9',
-    marginVertical: 6,
+    backgroundColor: '#E2E8F0',
+    marginVertical: 10,
   },
   cardSpecsRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 2,
+    flexWrap: 'wrap',
+    gap: 6,
   },
-  specItem: {
+  specChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    backgroundColor: '#F4F7FB',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
   specText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
-    color: '#64748B',
+    color: '#17365D',
   },
   whyChooseWrap: {
     paddingHorizontal: spacing.lg,
@@ -2043,14 +2219,14 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   whyChooseCard: {
-    backgroundColor: '#FAF4F4',
+    backgroundColor: '#EEF4FA',
     borderRadius: 20,
     padding: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderWidth: 1,
-    borderColor: '#F3DCDC',
+    borderColor: '#DCE5F0',
   },
   whyChooseLeft: {
     flex: 1.1,
@@ -2126,7 +2302,7 @@ const styles = StyleSheet.create({
   exploreMoreText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#730000',
+    color: '#17365D',
   },
   carouselLoading: {
     padding: spacing.xl,
@@ -2190,7 +2366,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   rolePill: {
-    backgroundColor: '#FFF7ED',
+    backgroundColor: '#EEF4FA',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -2354,14 +2530,14 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   accountRoleTag: {
-    backgroundColor: '#FFF7ED',
+    backgroundColor: '#EEF4FA',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
     alignSelf: 'flex-start',
     marginTop: 6,
     borderWidth: 1,
-    borderColor: '#FFEDD5',
+    borderColor: '#DCE5F0',
   },
   accountRoleTagText: {
     fontSize: 10,
@@ -2515,5 +2691,78 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#0F172A',
     backgroundColor: '#F8FAFC',
+  },
+  quickFilterRow: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: 12,
+    gap: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  quickFilterChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  skeletonCard: {
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    marginRight: 14,
+  },
+  skeletonImage: {
+    width: '100%',
+    height: 170,
+    backgroundColor: '#E2E8F0',
+  },
+  skeletonBody: {
+    padding: 14,
+    gap: 10,
+  },
+  skeletonLine: {
+    borderRadius: 6,
+    backgroundColor: '#E2E8F0',
+  },
+  skeletonChipRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  skeletonChip: {
+    width: 58,
+    height: 22,
+    borderRadius: 6,
+    backgroundColor: '#E2E8F0',
+  },
+  trustStripRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
+    paddingBottom: 2,
+  },
+  trustPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+  },
+  trustPillText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

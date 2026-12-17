@@ -238,6 +238,10 @@ export interface RentProperty {
   city?: string;
   state?: string;
   pincode?: string;
+  latitude?: number | string;
+  longitude?: number | string;
+  mapUrl?: string;
+  locationUrl?: string;
   preferredFor?: string;
   amenities?: unknown;
   areaSqft?: number | null;

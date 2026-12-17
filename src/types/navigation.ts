@@ -28,14 +28,17 @@ export type TabParamList = {
 export type VisitNavParams = {
   search?: string;
   customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  propertyId?: string | number;
+  propertyType?: 'RENT' | 'LEASE' | string;
   bookingId?: string | number;
   visitId?: string | number;
 };
 
 export type PmsAdminTabParamList = {
   AdminHomeTab: undefined;
-  AdminRentTab: undefined;
-  AdminLeaseTab: undefined;
+  AdminPropertiesTab: undefined;
   AdminTenantsTab: undefined;
   AdminVisitsTab: VisitNavParams | undefined;
   AdminMoreTab: undefined;
@@ -46,6 +49,11 @@ export type PmsStaffTabParamList = {
   StaffFollowupsTab: undefined;
   StaffVisitsTab: VisitNavParams | undefined;
   StaffPropertiesTab: undefined;
+  StaffApplicationsTab: undefined;
+  StaffTenantsTab: undefined;
+  StaffEnquiriesTab: undefined;
+  StaffReviewTrackerTab: undefined;
+  StaffAgreementsTab: undefined;
   StaffProfileTab: undefined;
 };
 
@@ -199,6 +207,9 @@ export type RootStackParamList = {
   AdminMoveIn: undefined;
   AdminUsers: undefined;
   AdminCustomerViewingTracker: undefined;
+  AdminPropertyReviewTracker:
+    | { propertyId?: Id; propertyType?: 'RENT' | 'LEASE' }
+    | undefined;
   AdminStaff: undefined;
   AdminBlogs: undefined;
   AdminTestimonials: undefined;

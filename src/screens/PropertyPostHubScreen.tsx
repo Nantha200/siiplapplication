@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,22 +32,29 @@ export function PropertyPostHubScreen() {
   };
 
   return (
-    <Screen keyboardAware={false}>
-      {/* Header with Verified Badge */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + spacing.xs, spacing.sm) }]}>
+    <View style={styles.screenRoot}>
+      {/* Branded Navy Hero Header with Subtle Home Backdrop */}
+      <View style={[styles.heroHeader, { paddingTop: Math.max(insets.top + spacing.xs, 20) }]}>
+        <Image
+          source={require('../assets/onboard_villa.jpg')}
+          style={styles.heroBgImage}
+          resizeMode="cover"
+        />
         <View style={styles.badgeRow}>
           <View style={styles.brandDot} />
-          <AppText variant="caption" color={colors.primary} style={styles.brandSubtitle}>
+          <AppText variant="caption" color="#F5C2C4" style={styles.brandSubtitle}>
             PROPERTY MANAGEMENT DESK
           </AppText>
         </View>
-        <AppText variant="h2" color={colors.ink} style={styles.headerTitle}>
+        <AppText variant="h2" color="#FFFFFF" style={styles.headerTitle}>
           List Your Property
         </AppText>
-        <AppText variant="body" color={colors.muted} style={styles.headerSubtitle}>
-          Partner with Santhosh Infinity Infra to reach thousands of verified buyers and corporate tenants with zero hassle.
+        <AppText variant="body" color="#E2E8F0" style={styles.headerSubtitle}>
+          Reach thousands of verified buyers and corporate tenants with zero hassle.
         </AppText>
       </View>
+
+      <Screen keyboardAware={false} padded={false} contentContainerStyle={styles.scrollBody}>
 
       {/* Account Status Banner */}
       {session?.user?.role === 'OWNER' || session?.user?.role === 'ADMIN' ? (
@@ -117,7 +124,7 @@ export function PropertyPostHubScreen() {
               label="All Roles / Register"
               variant="outline"
               style={styles.authPromptPortalBtn}
-              onPress={() => nav.navigate('AuthPortal')}
+              onPress={() => nav.navigate('AuthPortal', { role: 'USER', initialTab: 'login' })}
             />
           </View>
         </Card>
@@ -154,13 +161,17 @@ export function PropertyPostHubScreen() {
 
         <View style={styles.benefitList}>
           <View style={styles.benefitItem}>
-            <Icon name="check" size={14} color={colors.success} />
+            <View style={styles.benefitCheckCircle}>
+              <Icon name="check" size={11} color="#940106" strokeWidth={2.5} />
+            </View>
             <AppText variant="caption" color={colors.body} style={styles.benefitText}>
               Verified background checks on prospective tenants
             </AppText>
           </View>
           <View style={styles.benefitItem}>
-            <Icon name="check" size={14} color={colors.success} />
+            <View style={styles.benefitCheckCircle}>
+              <Icon name="check" size={11} color="#940106" strokeWidth={2.5} />
+            </View>
             <AppText variant="caption" color={colors.body} style={styles.benefitText}>
               Assistance with digital rental/lease agreements
             </AppText>
@@ -205,15 +216,19 @@ export function PropertyPostHubScreen() {
 
         <View style={styles.benefitList}>
           <View style={styles.benefitItem}>
-            <Icon name="check" size={14} color={colors.success} />
+            <View style={styles.benefitCheckCircle}>
+              <Icon name="check" size={11} color="#940106" strokeWidth={2.5} />
+            </View>
             <AppText variant="caption" color={colors.body} style={styles.benefitText}>
               Direct marketing to active property investors
             </AppText>
           </View>
           <View style={styles.benefitItem}>
-            <Icon name="check" size={14} color={colors.success} />
+            <View style={styles.benefitCheckCircle}>
+              <Icon name="check" size={11} color="#940106" strokeWidth={2.5} />
+            </View>
             <AppText variant="caption" color={colors.body} style={styles.benefitText}>
-              Legal documentation & mutation guidance
+              Legal documentation &amp; mutation guidance
             </AppText>
           </View>
         </View>
@@ -234,7 +249,7 @@ export function PropertyPostHubScreen() {
         </View>
         <View style={styles.noticeTextCol}>
           <AppText variant="label" color={colors.ink} style={styles.noticeTitle}>
-            SIIPL Verification Standard
+            InfoNest Verification Standard
           </AppText>
           <AppText variant="caption" color={colors.body} style={styles.noticeText}>
             Every listing undergoes legal document vetting and pricing review by our real estate advisors before being published live to protect owners and seekers.
@@ -243,33 +258,62 @@ export function PropertyPostHubScreen() {
       </View>
 
       <View style={{ height: Math.max(insets.bottom, 12) + 85 }} />
-    </Screen>
+      </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    marginBottom: spacing.xl,
-    paddingTop: spacing.xs,
+  screenRoot: {
+    flex: 1,
+    backgroundColor: '#F4F7FB',
+  },
+  heroHeader: {
+    backgroundColor: '#17365D',
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
+    overflow: 'hidden',
+    position: 'relative',
+    shadowColor: '#0F2440',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  heroBgImage: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    opacity: 0.22,
+  },
+  scrollBody: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    backgroundColor: '#F4F7FB',
   },
   badgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 2,
+    marginBottom: 4,
   },
   brandDot: {
-    width: 6,
-    height: 6,
+    width: 7,
+    height: 7,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    backgroundColor: '#940106',
   },
   brandSubtitle: {
     fontWeight: '800',
-    letterSpacing: 0.8,
+    letterSpacing: 0.9,
     fontSize: 10,
   },
   headerTitle: {
+    fontWeight: '900',
     marginBottom: 4,
   },
   headerSubtitle: {
@@ -277,27 +321,28 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
   },
   cardTitle: {
-    fontWeight: '700',
+    fontWeight: '800',
+    fontSize: 17,
   },
   card: {
-    marginBottom: spacing.lg,
-    padding: spacing.lg,
+    marginBottom: spacing.md,
+    padding: spacing.md,
     backgroundColor: colors.white,
-    borderRadius: radius.xl,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#DCE5F0',
     ...shadow.card,
   },
   cardTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.md,
+    marginBottom: 12,
   },
   iconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 46,
+    height: 46,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -353,28 +398,39 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  benefitCheckCircle: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FDF2F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   benefitText: {
-    fontSize: 12,
+    flex: 1,
+    fontSize: 12.5,
   },
   actionBtn: {
-    marginTop: spacing.xs,
+    marginTop: 2,
+    minHeight: 42,
+    borderRadius: 12,
   },
   noticeBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: spacing.md,
-    padding: spacing.md,
-    backgroundColor: colors.primaryLight,
+    gap: 12,
+    padding: 14,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.primary,
-    borderRadius: radius.lg,
-    marginBottom: spacing.xxl,
+    borderColor: '#DCE5F0',
+    borderRadius: 16,
+    marginBottom: spacing.lg,
   },
   noticeIconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.white,
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#EEF4FA',
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 2,
@@ -395,9 +451,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     padding: spacing.md,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     borderWidth: 1,
-    borderColor: '#86EFAC',
+    borderColor: '#F5C2C4',
     borderRadius: radius.lg,
     marginBottom: spacing.lg,
   },
@@ -443,9 +499,13 @@ const styles = StyleSheet.create({
   },
   authPromptDirectBtn: {
     flex: 1,
+    minHeight: 40,
+    borderRadius: 10,
   },
   authPromptPortalBtn: {
     flex: 1,
+    minHeight: 40,
+    borderRadius: 10,
   },
   viewPortfolioTag: {
     flexDirection: 'row',
@@ -456,7 +516,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: '#86EFAC',
+    borderColor: '#F5C2C4',
   },
   viewPortfolioText: {
     fontWeight: '700',

@@ -164,7 +164,14 @@ export async function getMyNotifications(
 
 function isPmsNotificationRole(): boolean {
   const role = sessionStore.getUser()?.role?.toUpperCase();
-  return role === 'ADMIN' || role === 'PMS_ADMIN' || role === 'STAFF';
+  return (
+    role === 'ADMIN' ||
+    role === 'PMS_ADMIN' ||
+    role === 'STAFF' ||
+    role === 'COMPANY_FIELD_OFFICER' ||
+    role === 'COMPANY_REAL_ESTATE_AGENT' ||
+    role === 'COMPANY_COMPLIANCE_OFFICER'
+  );
 }
 
 export async function getUnreadNotificationCount(): Promise<number> {

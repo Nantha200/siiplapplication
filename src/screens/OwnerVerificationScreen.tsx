@@ -568,7 +568,7 @@ export function OwnerVerificationScreen() {
               Your {selectedChannel === 'MOBILE' ? 'mobile number' : 'email address'} ({activeDestination}) has been successfully confirmed.
             </AppText>
             <AppText variant="body" color={colors.body} style={[styles.stateMessage, { marginTop: spacing.xs }]}>
-              In compliance with SIIPL property listing standards, an executive from our verification desk will contact you at {currentPhone} to verify property ownership documentation before activating direct posting privileges.
+              In compliance with InfoNest property listing standards, an executive from our verification desk will contact you at {currentPhone} to verify property ownership documentation before activating direct posting privileges.
             </AppText>
 
             <View style={styles.contactDeskBox}>
@@ -605,8 +605,8 @@ export function OwnerVerificationScreen() {
               </AppText>
               <AppText variant="body" color={colors.body} style={styles.stateMessage}>
                 {isNewlyRegistered
-                  ? 'Your verification code has been confirmed and your account is ready. Welcome to Santhosh Infinity Infra!'
-                  : 'Your verification code has been confirmed. Welcome to Santhosh Infinity Infra!'}
+                  ? 'Your verification code has been confirmed and your account is ready. Welcome to InfoNest!'
+                  : 'Your verification code has been confirmed. Welcome to InfoNest!'}
               </AppText>
               <ActivityIndicator color="#0F2038" style={{ marginTop: spacing.md }} />
             </Card>
@@ -650,13 +650,13 @@ export function OwnerVerificationScreen() {
         {showRegistrationSuccess ? (
           <View style={styles.registrationSuccessCard}>
             <View style={styles.successIconBadge}>
-              <Icon name="check" size={18} color="#166534" />
+              <Icon name="check" size={18} color="#940106" />
             </View>
             <View style={{ flex: 1 }}>
-              <AppText variant="label" color="#166534" style={styles.registrationSuccessTitle}>
+              <AppText variant="label" color="#940106" style={styles.registrationSuccessTitle}>
                 Verification Code Sent
               </AppText>
-              <AppText variant="caption" color="#15803D" style={styles.registrationSuccessBody}>
+              <AppText variant="caption" color="#940106" style={styles.registrationSuccessBody}>
                 {cleanSuccessMessage}
               </AppText>
             </View>
@@ -664,7 +664,7 @@ export function OwnerVerificationScreen() {
               onPress={() => setShowRegistrationSuccess(false)}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               style={{ padding: 2 }}>
-              <Icon name="x" size={14} color="#166534" />
+              <Icon name="x" size={14} color="#940106" />
             </Pressable>
           </View>
         ) : null}
@@ -684,8 +684,8 @@ export function OwnerVerificationScreen() {
         {/* Resend Success Notice */}
         {resendNotice ? (
           <View style={styles.noticeBox}>
-            <Icon name="check" size={18} color="#166534" />
-            <AppText variant="caption" color="#166534" style={styles.noticeText}>
+            <Icon name="check" size={18} color="#940106" />
+            <AppText variant="caption" color="#940106" style={styles.noticeText}>
               {resendNotice}
             </AppText>
           </View>
@@ -1308,9 +1308,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: spacing.sm,
     padding: spacing.md,
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#FDF2F2',
     borderWidth: 1.5,
-    borderColor: '#86EFAC',
+    borderColor: '#F5C2C4',
     borderRadius: radius.lg,
     marginBottom: spacing.md,
     ...shadow.card,
@@ -1319,7 +1319,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 1,
@@ -1327,12 +1327,12 @@ const styles = StyleSheet.create({
   registrationSuccessTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#166534',
+    color: '#940106',
   },
   registrationSuccessBody: {
     fontSize: 12.5,
     lineHeight: 18,
-    color: '#15803D',
+    color: '#940106',
     marginTop: 2,
   },
   errorBox: {
@@ -1359,9 +1359,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.sm,
     padding: spacing.md,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     borderWidth: 1,
-    borderColor: '#86EFAC',
+    borderColor: '#F5C2C4',
     borderRadius: radius.md,
     marginBottom: spacing.md,
   },
@@ -1424,7 +1424,7 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: '#16A34A',
+    backgroundColor: '#940106',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
@@ -1522,8 +1522,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   channelOptionRowActive: {
-    backgroundColor: '#F0FDF4',
-    borderColor: '#16A34A',
+    backgroundColor: '#FDF2F2',
+    borderColor: '#940106',
   },
   channelRadio: {
     width: 20,
@@ -1536,13 +1536,13 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   channelRadioActive: {
-    borderColor: '#16A34A',
+    borderColor: '#940106',
   },
   channelRadioInner: {
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#16A34A',
+    backgroundColor: '#940106',
   },
   channelOptionIconCol: {
     width: 34,

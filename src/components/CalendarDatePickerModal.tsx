@@ -368,7 +368,7 @@ export function CalendarDatePickerModal({
           {/* Selected Date Summary Badge */}
           {selectedDate ? (
             <View style={styles.selectionPreview}>
-              <Icon name="check" size={13} color="#166534" />
+              <Icon name="check" size={13} color="#940106" />
               <AppText variant="caption" style={styles.selectionPreviewText}>
                 Selected: {formatYyyyMmDd(selectedDate.year, selectedDate.month, selectedDate.day)}
               </AppText>
@@ -490,7 +490,7 @@ const styles = StyleSheet.create({
   monthYearText: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#730000',
+    color: '#17365D',
   },
   yearPickerBox: {
     backgroundColor: '#F8FAFC',
@@ -515,8 +515,8 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
   },
   yearChipActive: {
-    backgroundColor: '#730000',
-    borderColor: '#730000',
+    backgroundColor: '#17365D',
+    borderColor: '#17365D',
   },
   yearChipText: {
     fontSize: 12,
@@ -561,11 +561,11 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   dayCellSelected: {
-    backgroundColor: '#730000',
+    backgroundColor: '#17365D',
   },
   dayCellToday: {
     borderWidth: 1.5,
-    borderColor: '#730000',
+    borderColor: '#17365D',
     backgroundColor: '#FFF5F5',
   },
   dayText: {
@@ -580,7 +580,7 @@ const styles = StyleSheet.create({
     color: '#E2E8F0',
   },
   dayTextToday: {
-    color: '#730000',
+    color: '#17365D',
     fontWeight: '700',
   },
   dayTextSelected: {
@@ -591,7 +591,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#FDF2F2',
     paddingVertical: 5,
     paddingHorizontal: 10,
     borderRadius: 8,
@@ -601,7 +601,7 @@ const styles = StyleSheet.create({
   selectionPreviewText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#166534',
+    color: '#940106',
   },
   footerRow: {
     flexDirection: 'row',
@@ -638,7 +638,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   confirmBtn: {
-    backgroundColor: '#730000',
+    backgroundColor: '#17365D',
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: radius.md,

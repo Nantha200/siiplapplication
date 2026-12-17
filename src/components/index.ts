@@ -1,4 +1,5 @@
 export { AppText } from './AppText';
+export { InfoNestBrand } from './InfoNestBrand';
 export { Button } from './Button';
 export { Card } from './Card';
 export { Icon } from './Icon';
@@ -21,4 +22,5 @@ export { OwnerContactCard } from './OwnerContactCard';
 export { CalendarDatePickerModal } from './CalendarDatePickerModal';
 export { TimeClockPickerModal } from './TimeClockPickerModal';
 export { GlobalAlertModal, showCustomAlert, hideCustomAlert } from './GlobalAlertModal';
+export { RoleGuard, useRoleGuard } from './RoleGuard';
 

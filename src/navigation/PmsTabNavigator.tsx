@@ -45,15 +45,26 @@ import {
   StaffDashboardScreen,
 } from '../screens/PmsDashboardScreen';
 import { VisitManagementScreen } from '../screens/VisitManagementScreen';
+import { UnifiedPropertiesScreen } from '../screens/UnifiedPropertiesScreen';
+import { AdminPropertyReviewTrackerScreen } from '../screens/AdminPropertyReviewTrackerScreen';
 import { useAsync } from '../hooks/useAsync';
 import { colors, spacing } from '../theme';
 import type {
   PmsAdminTabParamList,
   PmsStaffTabParamList,
   RootStackParamList,
+  VisitNavParams,
 } from '../types/navigation';
 import type { DashboardRecords } from '../api/pmsDashboard';
-import { hasPmsRole } from '../utils/pmsAccess';
+import {
+  canAccessAdminScreen,
+  formatPmsRoleLabel,
+  hasPmsRole,
+  isAdminOrPmsAdminRole,
+  isComplianceOfficerRole,
+  isStrictAdminRole,
+  normalizeUserRole,
+} from '../utils/pmsAccess';
 import type { VisitInvitationPrefill } from '../utils/propertyVisitWorkflow';
 import { pmsAdminColors } from '../theme/pmsAdminColors';
 
@@ -95,12 +106,8 @@ function tabIcon(name: React.ComponentProps<typeof Icon>['name']) {
   );
 }
 
-function AdminRentTab() {
-  return <AdminModuleScreen moduleName="AdminRent" />;
-}
-
-function AdminLeaseTab() {
-  return <AdminModuleScreen moduleName="AdminLease" />;
+function AdminPropertiesTab() {
+  return <UnifiedPropertiesScreen />;
 }
 
 function AdminTenantsTab() {
@@ -111,12 +118,7 @@ function AdminVisitsTab({
   route,
 }: {
   route?: {
-    params?: {
-      search?: string;
-      customerName?: string;
-      bookingId?: string | number;
-      visitId?: string | number;
-    };
+    params?: VisitNavParams;
   };
 }) {
   const navigation = useNavigation<RootNav>();
@@ -126,6 +128,11 @@ function AdminVisitsTab({
       initialSearch={
         route?.params?.search ??
         route?.params?.customerName ??
+        route?.params?.customerPhone ??
+        route?.params?.customerEmail ??
+        (route?.params?.propertyId !== undefined
+          ? String(route.params.propertyId)
+          : undefined) ??
         (route?.params?.bookingId
           ? String(route?.params?.bookingId)
           : undefined)
@@ -228,7 +235,7 @@ function AdminMoreTab() {
         routes: [
           {
             name: 'AuthPortal',
-            params: { role: 'ADMIN', initialTab: 'login' },
+            params: { role: 'USER', initialTab: 'login' },
           },
         ],
       });
@@ -303,7 +310,21 @@ function AdminMoreTab() {
       screen: 'AdminCustomerViewingTracker',
       icon: 'eye',
     },
+    {
+      title: 'Property Review Tracker',
+      subtitle: 'Verify RENT/LEASE details, media, and publication',
+      screen: 'AdminPropertyReviewTracker',
+      icon: 'shield',
+    },
   ];
+
+  const currentRole = normalizeUserRole(profile ?? sessionStore.getUser());
+  const visibleLifecycleLinks = lifecycleLinks.filter(link =>
+    canAccessAdminScreen(currentRole, link.screen),
+  );
+  const visibleManagementLinks = managementLinks.filter(link =>
+    canAccessAdminScreen(currentRole, link.screen),
+  );
 
   const initial = (profileName || profile?.name || 'A')
     .trim()
@@ -313,29 +334,33 @@ function AdminMoreTab() {
   return (
     <Screen
       keyboardAware
+      padded={false}
       contentContainerStyle={{
-        paddingTop: Math.max(insets.top, 12),
-        paddingBottom: Math.max(insets.bottom + 90, 150),
+        paddingBottom: Math.max(insets.bottom + 96, 150),
+        backgroundColor: '#F5F7FB',
       }}
     >
-      <View style={styles.moreHeaderWrap}>
-        <View style={styles.moreHeaderIcon}>
-          <Icon name="menu" size={20} color={colors.white} />
-        </View>
-        <View style={styles.moreHeaderCopy}>
-          <AppText
-            variant="h2"
-            color={pmsAdminColors.primary}
-            style={styles.moreHeaderTitle}
-          >
-            More Options
-          </AppText>
-          <AppText variant="caption" color={colors.muted} numberOfLines={1}>
-            Admin tools, management and account settings
-          </AppText>
+      <View style={[styles.moreHeaderBanner, { paddingTop: Math.max(insets.top + 8, 22) }]}>
+        <View style={styles.moreHeaderWrap}>
+          <View style={styles.moreHeaderIcon}>
+            <Icon name="menu" size={19} color="#FFFFFF" />
+          </View>
+          <View style={styles.moreHeaderCopy}>
+            <AppText variant="caption" color="#F3DCDC" style={styles.moreHeaderEyebrow}>
+              ADMIN CONSOLE
+            </AppText>
+            <AppText
+              variant="h2"
+              color="#FFFFFF"
+              style={styles.moreHeaderTitle}
+            >
+              More &amp; Settings
+            </AppText>
+          </View>
         </View>
       </View>
 
+      <View style={styles.moreBodyWrap}>
       {/* Admin Profile Overview Card */}
       <Card style={styles.profileHeaderCard}>
         <View style={styles.profileHeaderRow}>
@@ -521,54 +546,76 @@ function AdminMoreTab() {
       )}
 
       {/* Tenancy Lifecycle Section */}
-      <View style={styles.sectionHeaderWrap}>
-        <AppText
-          variant="label"
-          color={pmsAdminColors.primary}
-          style={styles.sectionCategoryTitle}
-        >
-          TENANCY LIFECYCLE
-        </AppText>
-      </View>
-      {lifecycleLinks.map(link => (
-        <Card
-          key={link.title}
-          style={styles.linkCard}
-          onPress={() => navigation.navigate(link.screen as never)}
-          accessibilityLabel={`Open ${link.title}`}
-        >
-          <View style={styles.linkIconCircle}>
-            <Icon name={link.icon} size={18} color={pmsAdminColors.primary} />
+      {visibleLifecycleLinks.length > 0 ? (
+        <>
+          <View style={styles.sectionHeaderWrap}>
+            <AppText
+              variant="label"
+              color={pmsAdminColors.primary}
+              style={styles.sectionCategoryTitle}
+            >
+              TENANCY LIFECYCLE
+            </AppText>
           </View>
-          <ViewCopy title={link.title} subtitle={link.subtitle} />
-          <Icon name="chevronRight" size={16} color="#94A3B8" />
-        </Card>
-      ))}
+          <View style={styles.menuGroupCard}>
+            {visibleLifecycleLinks.map((link, idx) => (
+              <Pressable
+                key={link.title}
+                style={({ pressed }) => [
+                  styles.menuGroupRow,
+                  idx < visibleLifecycleLinks.length - 1 && styles.menuGroupRowBorder,
+                  pressed && { backgroundColor: '#F8FAFC' },
+                ]}
+                onPress={() => navigation.navigate(link.screen as never)}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${link.title}`}
+              >
+                <View style={styles.linkIconCircle}>
+                  <Icon name={link.icon} size={18} color={pmsAdminColors.primary} />
+                </View>
+                <ViewCopy title={link.title} subtitle={link.subtitle} />
+                <Icon name="chevronRight" size={16} color="#94A3B8" />
+              </Pressable>
+            ))}
+          </View>
+        </>
+      ) : null}
 
       {/* Management & Portfolio Section */}
-      <View style={styles.sectionHeaderWrap}>
-        <AppText
-          variant="label"
-          color={pmsAdminColors.primary}
-          style={styles.sectionCategoryTitle}
-        >
-          MANAGEMENT & PORTFOLIO
-        </AppText>
-      </View>
-      {managementLinks.map(link => (
-        <Card
-          key={link.title}
-          style={styles.linkCard}
-          onPress={() => navigation.navigate(link.screen as never)}
-          accessibilityLabel={`Open ${link.title}`}
-        >
-          <View style={styles.linkIconCircle}>
-            <Icon name={link.icon} size={18} color={pmsAdminColors.primary} />
+      {visibleManagementLinks.length > 0 ? (
+        <>
+          <View style={styles.sectionHeaderWrap}>
+            <AppText
+              variant="label"
+              color={pmsAdminColors.primary}
+              style={styles.sectionCategoryTitle}
+            >
+              MANAGEMENT &amp; PORTFOLIO
+            </AppText>
           </View>
-          <ViewCopy title={link.title} subtitle={link.subtitle} />
-          <Icon name="chevronRight" size={16} color="#94A3B8" />
-        </Card>
-      ))}
+          <View style={styles.menuGroupCard}>
+            {visibleManagementLinks.map((link, idx) => (
+              <Pressable
+                key={link.title}
+                style={({ pressed }) => [
+                  styles.menuGroupRow,
+                  idx < visibleManagementLinks.length - 1 && styles.menuGroupRowBorder,
+                  pressed && { backgroundColor: '#F8FAFC' },
+                ]}
+                onPress={() => navigation.navigate(link.screen as never)}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${link.title}`}
+              >
+                <View style={styles.linkIconCircle}>
+                  <Icon name={link.icon} size={18} color={pmsAdminColors.primary} />
+                </View>
+                <ViewCopy title={link.title} subtitle={link.subtitle} />
+                <Icon name="chevronRight" size={16} color="#94A3B8" />
+              </Pressable>
+            ))}
+          </View>
+        </>
+      ) : null}
 
       {/* Sign Out Card */}
       <Card
@@ -586,6 +633,7 @@ function AdminMoreTab() {
         />
         <Icon name="chevronRight" size={16} color="#F87171" />
       </Card>
+      </View>
     </Screen>
   );
 }
@@ -622,6 +670,7 @@ function StaffRecordsTab({
   kind: 'followups' | 'visits' | 'properties';
 }) {
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation<RootNav>();
   const allowed = hasPmsRole(sessionStore.getUser()?.role, 'STAFF');
   const loader = () => {
     if (!allowed) return Promise.resolve([] as DashboardRecords);
@@ -674,11 +723,7 @@ function StaffRecordsTab({
       setSelectedLead(null);
       await reload();
     } catch (requestError) {
-      setFollowupError(
-        requestError instanceof Error
-          ? requestError.message
-          : 'Unable to save follow-up.',
-      );
+      setFollowupError(toApiError(requestError).message);
     } finally {
       setSavingFollowup(false);
     }
@@ -703,11 +748,18 @@ function StaffRecordsTab({
         }}
       >
         <NetworkBanner />
-        <SectionHeader title="Properties" subtitle="Staff property access" />
-        <EmptyView
-          title="Staff property access is not configured"
-          message="The API specification does not include a staff-scoped properties endpoint. No unscoped property list is requested."
-        />
+        <SectionHeader title="Property reviews" subtitle="Review RENT/LEASE submissions and property media." />
+        <Card style={{ gap: 12, padding: 18 }}>
+          <Icon name="shield" size={24} color={pmsAdminColors.primary} />
+          <AppText variant="h3" color={colors.ink}>Verification queue</AppText>
+          <AppText variant="caption" color={colors.muted}>
+            Inspect submitted RENT and LEASE listings, request photo replacements, and record verification history.
+          </AppText>
+          <Button
+            label="Open Property Review Tracker"
+            onPress={() => navigation.navigate('AdminPropertyReviewTracker')}
+          />
+        </Card>
       </Screen>
     );
   }
@@ -861,19 +913,14 @@ function StaffRecordsTab({
 }
 
 function StaffFollowupsTab() {
-  return <StaffRecordsTab kind="followups" />;
+  return <AdminModuleScreen moduleName="AdminInterests" />;
 }
 
 function StaffVisitsTab({
   route,
 }: {
   route?: {
-    params?: {
-      search?: string;
-      customerName?: string;
-      bookingId?: string | number;
-      visitId?: string | number;
-    };
+    params?: VisitNavParams;
   };
 }) {
   return (
@@ -882,6 +929,11 @@ function StaffVisitsTab({
       initialSearch={
         route?.params?.search ??
         route?.params?.customerName ??
+        route?.params?.customerPhone ??
+        route?.params?.customerEmail ??
+        (route?.params?.propertyId !== undefined
+          ? String(route.params.propertyId)
+          : undefined) ??
         (route?.params?.bookingId
           ? String(route?.params?.bookingId)
           : undefined)
@@ -892,13 +944,30 @@ function StaffVisitsTab({
 }
 
 function StaffPropertiesTab() {
-  return <StaffRecordsTab kind="properties" />;
+  return <UnifiedPropertiesScreen />;
+}
+
+function StaffApplicationsTab() {
+  return <AdminModuleScreen moduleName="AdminApplications" />;
+}
+
+function StaffTenantsTab() {
+  return <AdminModuleScreen moduleName="AdminTenants" />;
+}
+
+function StaffEnquiriesTab() {
+  return <AdminModuleScreen moduleName="AdminEnquiries" />;
+}
+
+function StaffAgreementsTab() {
+  return <AdminModuleScreen moduleName="AdminAgreements" />;
 }
 
 function StaffProfileTab() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<RootNav>();
   const staff = sessionStore.getUser();
+  const role = normalizeUserRole(staff);
   const logout = async () => {
     try {
       await logoutUser();
@@ -910,7 +979,7 @@ function StaffProfileTab() {
         routes: [
           {
             name: 'AuthPortal',
-            params: { role: 'STAFF', initialTab: 'login' },
+            params: { role: 'USER', initialTab: 'login' },
           },
         ],
       });
@@ -923,6 +992,26 @@ function StaffProfileTab() {
       </Screen>
     );
   }
+  const staffLinkCandidates: {
+    label: string;
+    screen: keyof RootStackParamList;
+  }[] = [
+    { label: 'Tenant applications', screen: 'AdminApplications' },
+    { label: 'Tenant onboarding', screen: 'AdminTenants' },
+    { label: 'Tenant invitations', screen: 'AdminInvitations' },
+    { label: 'Tenant KYC', screen: 'AdminKyc' },
+    {
+      label: isComplianceOfficerRole(role) ? 'Compliance agreements (Read-only)' : 'Tenant agreements',
+      screen: 'AdminAgreements',
+    },
+    { label: 'Tenant payments', screen: 'AdminPayments' },
+    { label: 'Tenant move-in', screen: 'AdminMoveIn' },
+    { label: 'Property review tracker', screen: 'AdminPropertyReviewTracker' },
+    { label: 'Rent & Lease enquiries', screen: 'AdminEnquiries' },
+    { label: 'Staff management', screen: 'AdminStaff' },
+  ];
+  const staffLinks = staffLinkCandidates.filter(item => canAccessAdminScreen(role, item.screen));
+
   return (
     <Screen
       contentContainerStyle={{
@@ -930,7 +1019,7 @@ function StaffProfileTab() {
         paddingBottom: Math.max(insets.bottom + 90, 140),
       }}
     >
-      <SectionHeader title="Profile" subtitle="Your staff account" />
+      <SectionHeader title="Profile & Workspace" subtitle="Your account and authorized tools" />
       <Card style={styles.profileCard}>
         <Icon name="user" size={28} color={pmsAdminColors.primary} />
         <AppText variant="h3">{staff.name || 'Staff member'}</AppText>
@@ -938,29 +1027,17 @@ function StaffProfileTab() {
           {staff.email || 'Email unavailable'}
         </AppText>
         <AppText variant="caption" color={pmsAdminColors.primary}>
-          STAFF
+          {formatPmsRoleLabel(role)}
         </AppText>
       </Card>
-      <Button
-        label="Tenant applications"
-        variant="outline"
-        onPress={() => navigation.navigate('AdminApplications')}
-      />
-      <Button
-        label="Tenant onboarding"
-        variant="outline"
-        onPress={() => navigation.navigate('AdminTenants')}
-      />
-      <Button
-        label="Tenant KYC"
-        variant="outline"
-        onPress={() => navigation.navigate('AdminKyc')}
-      />
-      <Button
-        label="Tenant agreements"
-        variant="outline"
-        onPress={() => navigation.navigate('AdminAgreements')}
-      />
+      {staffLinks.map(item => (
+        <Button
+          key={item.screen}
+          label={item.label}
+          variant="outline"
+          onPress={() => navigation.navigate(item.screen as never)}
+        />
+      ))}
       <Card
         style={styles.logoutCard}
         onPress={logout}
@@ -979,8 +1056,11 @@ const renderCustomTabBar = (props: any) => <CustomTabBar {...props} />;
 
 function usePendingVisitsCount() {
   const [count, setCount] = useState(0);
+  const role = normalizeUserRole(sessionStore.getUser());
+  const canViewVisits = canAccessAdminScreen(role, 'AdminVisits');
 
   useEffect(() => {
+    if (!canViewVisits) return;
     let active = true;
     const fetchCounts = async () => {
       try {
@@ -1004,7 +1084,7 @@ function usePendingVisitsCount() {
       unsubscribe();
       clearInterval(interval);
     };
-  }, []);
+  }, [canViewVisits]);
 
   return count;
 }
@@ -1060,14 +1140,9 @@ function AdminTabs() {
         options={{ title: 'Dashboard', tabBarIcon: tabIcon('home') }}
       />
       <AdminTab.Screen
-        name="AdminRentTab"
-        component={AdminRentTab}
-        options={{ title: 'Rent', tabBarIcon: tabIcon('propertyRent') }}
-      />
-      <AdminTab.Screen
-        name="AdminLeaseTab"
-        component={AdminLeaseTab}
-        options={{ title: 'Lease', tabBarIcon: tabIcon('fileText') }}
+        name="AdminPropertiesTab"
+        component={AdminPropertiesTab}
+        options={{ title: 'Properties', tabBarIcon: tabIcon('building') }}
       />
       <AdminTab.Screen
         name="AdminTenantsTab"
@@ -1099,9 +1174,20 @@ function StaffTabs() {
     Platform.select({ ios: 4, default: 8 }),
   );
   const pendingVisitsCount = usePendingVisitsCount();
+  const role = normalizeUserRole(sessionStore.getUser());
+  const isCompliance = role === 'COMPANY_COMPLIANCE_OFFICER';
+  const isFieldOfficer = role === 'COMPANY_FIELD_OFFICER';
+  const isAgent = role === 'COMPANY_REAL_ESTATE_AGENT';
+
+  const initialRouteName: keyof PmsStaffTabParamList = isCompliance
+    ? 'StaffReviewTrackerTab'
+    : isFieldOfficer
+      ? 'StaffApplicationsTab'
+      : 'StaffHomeTab';
 
   return (
     <StaffTab.Navigator
+      initialRouteName={initialRouteName}
       tabBar={renderCustomTabBar}
       screenOptions={{
         headerShown: false,
@@ -1136,44 +1222,133 @@ function StaffTabs() {
         },
       }}
     >
-      <StaffTab.Screen
-        name="StaffHomeTab"
-        component={StaffDashboardScreen}
-        options={{ title: 'Dashboard', tabBarIcon: tabIcon('home') }}
-      />
-      <StaffTab.Screen
-        name="StaffFollowupsTab"
-        component={StaffFollowupsTab}
-        options={{ title: 'Follow-ups', tabBarIcon: tabIcon('clock') }}
-      />
-      <StaffTab.Screen
-        name="StaffVisitsTab"
-        component={StaffVisitsTab}
-        options={{
-          title: 'Visits',
-          tabBarIcon: tabIcon('calendar'),
-          tabBarBadge: pendingVisitsCount > 0 ? pendingVisitsCount : undefined,
-        }}
-      />
-      <StaffTab.Screen
-        name="StaffPropertiesTab"
-        component={StaffPropertiesTab}
-        options={{ title: 'Properties', tabBarIcon: tabIcon('building') }}
-      />
-      <StaffTab.Screen
-        name="StaffProfileTab"
-        component={StaffProfileTab}
-        options={{ title: 'Profile', tabBarIcon: tabIcon('user') }}
-      />
+      {isCompliance ? (
+        <>
+          <StaffTab.Screen
+            name="StaffReviewTrackerTab"
+            component={AdminPropertyReviewTrackerScreen}
+            options={{ title: 'Reviews', tabBarIcon: tabIcon('shield') }}
+          />
+          <StaffTab.Screen
+            name="StaffAgreementsTab"
+            component={StaffAgreementsTab}
+            options={{ title: 'Agreements', tabBarIcon: tabIcon('fileText') }}
+          />
+          <StaffTab.Screen
+            name="StaffProfileTab"
+            component={StaffProfileTab}
+            options={{ title: 'Profile', tabBarIcon: tabIcon('user') }}
+          />
+        </>
+      ) : isFieldOfficer ? (
+        <>
+          <StaffTab.Screen
+            name="StaffApplicationsTab"
+            component={StaffApplicationsTab}
+            options={{ title: 'Applications', tabBarIcon: tabIcon('fileText') }}
+          />
+          <StaffTab.Screen
+            name="StaffTenantsTab"
+            component={StaffTenantsTab}
+            options={{ title: 'Onboarding', tabBarIcon: tabIcon('layers') }}
+          />
+          <StaffTab.Screen
+            name="StaffVisitsTab"
+            component={StaffVisitsTab}
+            options={{
+              title: 'Visits',
+              tabBarIcon: tabIcon('calendar'),
+              tabBarBadge: pendingVisitsCount > 0 ? pendingVisitsCount : undefined,
+            }}
+          />
+          <StaffTab.Screen
+            name="StaffPropertiesTab"
+            component={StaffPropertiesTab}
+            options={{ title: 'Properties', tabBarIcon: tabIcon('building') }}
+          />
+          <StaffTab.Screen
+            name="StaffProfileTab"
+            component={StaffProfileTab}
+            options={{ title: 'More', tabBarIcon: tabIcon('menu') }}
+          />
+        </>
+      ) : isAgent ? (
+        <>
+          <StaffTab.Screen
+            name="StaffHomeTab"
+            component={StaffDashboardScreen}
+            options={{ title: 'Dashboard', tabBarIcon: tabIcon('home') }}
+          />
+          <StaffTab.Screen
+            name="StaffPropertiesTab"
+            component={StaffPropertiesTab}
+            options={{ title: 'Properties', tabBarIcon: tabIcon('building') }}
+          />
+          <StaffTab.Screen
+            name="StaffVisitsTab"
+            component={StaffVisitsTab}
+            options={{
+              title: 'Visits',
+              tabBarIcon: tabIcon('calendar'),
+              tabBarBadge: pendingVisitsCount > 0 ? pendingVisitsCount : undefined,
+            }}
+          />
+          <StaffTab.Screen
+            name="StaffEnquiriesTab"
+            component={StaffEnquiriesTab}
+            options={{ title: 'Enquiries', tabBarIcon: tabIcon('mail') }}
+          />
+          <StaffTab.Screen
+            name="StaffProfileTab"
+            component={StaffProfileTab}
+            options={{ title: 'More', tabBarIcon: tabIcon('menu') }}
+          />
+        </>
+      ) : (
+        <>
+          <StaffTab.Screen
+            name="StaffHomeTab"
+            component={StaffDashboardScreen}
+            options={{ title: 'Dashboard', tabBarIcon: tabIcon('home') }}
+          />
+          <StaffTab.Screen
+            name="StaffFollowupsTab"
+            component={StaffFollowupsTab}
+            options={{ title: 'Follow-ups', tabBarIcon: tabIcon('clock') }}
+          />
+          <StaffTab.Screen
+            name="StaffVisitsTab"
+            component={StaffVisitsTab}
+            options={{
+              title: 'Visits',
+              tabBarIcon: tabIcon('calendar'),
+              tabBarBadge: pendingVisitsCount > 0 ? pendingVisitsCount : undefined,
+            }}
+          />
+          <StaffTab.Screen
+            name="StaffPropertiesTab"
+            component={StaffPropertiesTab}
+            options={{ title: 'Properties', tabBarIcon: tabIcon('building') }}
+          />
+          <StaffTab.Screen
+            name="StaffProfileTab"
+            component={StaffProfileTab}
+            options={{ title: 'Profile', tabBarIcon: tabIcon('user') }}
+          />
+        </>
+      )}
     </StaffTab.Navigator>
   );
 }
 
 export function PmsTabNavigator({ route }: { route: { name?: string } }) {
-  const role = sessionStore.getUser()?.role;
-  if (route.name === 'PmsAdminTabs' && hasPmsRole(role, 'ADMIN'))
+  const role = normalizeUserRole(sessionStore.getUser());
+  if (route.name === 'PmsAdminTabs' && isAdminOrPmsAdminRole(role))
     return <AdminTabs />;
-  if (route.name === 'PmsStaffTabs' && hasPmsRole(role, 'STAFF'))
+  if (
+    route.name === 'PmsStaffTabs' &&
+    (hasPmsRole(role, 'STAFF') || isStrictAdminRole(role))
+  )
     return <StaffTabs />;
   return (
     <Screen>
@@ -1186,27 +1361,68 @@ export function PmsTabNavigator({ route }: { route: { name?: string } }) {
 }
 
 const styles = StyleSheet.create({
+  moreHeaderBanner: {
+    backgroundColor: pmsAdminColors.primary,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
+    shadowColor: '#0F2440',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  moreBodyWrap: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+  },
   moreHeaderWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginBottom: spacing.md,
   },
   moreHeaderIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: pmsAdminColors.primary,
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   moreHeaderCopy: {
     flex: 1,
-    gap: 2,
+    gap: 1,
+  },
+  moreHeaderEyebrow: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.9,
   },
   moreHeaderTitle: {
     fontSize: 20,
-    fontWeight: '700',
+    fontWeight: '800',
+  },
+  menuGroupCard: {
+    backgroundColor: colors.white,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#E9DCE2',
+    overflow: 'hidden',
+    marginBottom: spacing.sm,
+  },
+  menuGroupRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: 13,
+    paddingHorizontal: spacing.md,
+  },
+  menuGroupRowBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#F1F5F9',
   },
   linkCard: {
     flexDirection: 'row',
@@ -1215,14 +1431,14 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs + 2,
     paddingVertical: 12,
     paddingHorizontal: spacing.md,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: '#E9DCE2',
     backgroundColor: colors.white,
   },
   accountCard: {
     marginBottom: spacing.md,
-    borderRadius: 16,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: '#E9DCE2',
     backgroundColor: colors.white,
@@ -1245,14 +1461,14 @@ const styles = StyleSheet.create({
   profileHeaderCard: {
     marginBottom: spacing.md,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 20,
     padding: spacing.md,
     borderWidth: 1,
     borderColor: '#E9DCE2',
     shadowColor: '#1D2D55',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
     elevation: 2,
   },
   profileHeaderRow: {
@@ -1332,9 +1548,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   linkIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     backgroundColor: '#FEF2F2',
     alignItems: 'center',
     justifyContent: 'center',

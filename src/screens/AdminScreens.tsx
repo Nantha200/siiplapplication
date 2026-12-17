@@ -57,6 +57,9 @@ import {
   getPmsAdminTenantOnboardingHistory,
   getPmsTenantAgreements,
   getPmsTenantAgreementHistory,
+  getComplianceAgreements,
+  getComplianceAgreementHistory,
+  downloadComplianceAgreementUserDocument,
   generatePmsAdminCurrentMonthRent,
   recordPmsAdminCashCollection,
   reviewPmsAdminKycDocument,
@@ -74,11 +77,8 @@ import {
 } from '../api/pmsAdmin';
 import {
   updatePmsKeyHandoverItemStatus,
-  getTenantPayments,
-  getTenantRentPayments,
-  getTenantLeaseDetails,
 } from '../api/tenantWorkflow';
-import { getTenantAgreements, acknowledgeTenantAgreement } from '../api/tenantAgreements';
+import { acknowledgeTenantAgreement } from '../api/tenantAgreements';
 import { apiGet } from '../api/client';
 import { createPropertyVisit } from '../api/propertyVisits';
 import type { UploadFile } from '../types/api';
@@ -103,7 +103,15 @@ import { colors, spacing } from '../theme';
 import { pmsAdminColors } from '../theme/pmsAdminColors';
 import type { RootStackParamList } from '../types/navigation';
 import type { Id } from '../types/api';
-import { hasPmsRole } from '../utils/pmsAccess';
+import {
+  canAccessAdminScreen,
+  canPerformAdminAction,
+  getRoleLandingRoute,
+  hasPmsRole,
+  isComplianceOfficerRole,
+  isScreenReadOnly,
+  normalizeUserRole,
+} from '../utils/pmsAccess';
 import { canApprovePmsProperty, isPmsPropertyVerified } from '../utils/pmsPropertyWorkflow';
 import { getCoverImageMedia, isVideoMedia, resolveMediaUrl } from '../utils/media';
 import { PropertyMediaSlide } from '../components/PropertyMediaSlide';
@@ -718,6 +726,9 @@ async function getModuleRecords(
 
     return Array.from(mergedMap.values());
   }
+  if (module.name === 'AdminAgreements' && isComplianceOfficerRole(normalizeUserRole(sessionStore.getUser()))) {
+    return toAdminRecords(await getComplianceAgreements());
+  }
   if (module.name === 'AdminPayments' || module.name === 'AdminKyc' || module.name === 'AdminAgreements' || module.name === 'AdminMoveIn') {
     let onboardingError: unknown;
     try {
@@ -1102,7 +1113,7 @@ function getAuditItemDetails(item: AdminRecord, index: number): AuditDetails {
     actionUpper.includes('PAID') ||
     actionUpper.includes('ACKNOWLEDGE')
   ) {
-    dotColor = '#16834A';
+    dotColor = '#940106';
     iconName = 'check';
   } else if (actionUpper.includes('REJECT') || actionUpper.includes('CANCEL')) {
     dotColor = '#DC2626';
@@ -1111,7 +1122,7 @@ function getAuditItemDetails(item: AdminRecord, index: number): AuditDetails {
     dotColor = '#0284C7';
     iconName = 'creditCard';
   } else if (actionUpper.includes('KEY') || stage.includes('MOVE')) {
-    dotColor = '#059669';
+    dotColor = '#940106';
     iconName = 'key';
   } else if (actionUpper.includes('AGREEMENT') || stage.includes('AGREEMENT')) {
     dotColor = '#D97706';
@@ -1284,7 +1295,7 @@ export function getOnboardingStage(record: AdminRecord): Exclude<OnboardingStage
     (nestedOnb && typeof nestedOnb === 'object' ? (nestedOnb.currentStage ?? nestedOnb.onboardingStage ?? nestedOnb.stage ?? nestedOnb.stageName) : undefined) ??
     '';
   const stage = String(raw).trim().toUpperCase().replace(/[\s-]+/g, '_');
-  if (['COMPLETED', 'COMPLETE'].includes(stage)) return 'COMPLETED';
+  if (['COMPLETED', 'COMPLETE', 'ONBOARDED'].includes(stage)) return 'COMPLETED';
   if (['MOVE_IN', 'MOVEIN', 'MOVE_IN_HANDOVER', 'HANDOVER'].includes(stage)) return 'MOVE_IN';
   if (isPaymentCleared(record)) return 'MOVE_IN';
   if (['PAYMENT', 'PAYMENTS', 'PAYMENT_VERIFICATION', 'DEPOSIT', 'DEPOSITS', 'PAYMENT_PENDING', 'DEPOSIT_PENDING'].includes(stage)) return 'PAYMENT';
@@ -1306,7 +1317,7 @@ function getStageBadgeStyle(stage: string): { bg: string; text: string; border: 
     case 'MOVE_IN':
       return { bg: '#FDF4FF', text: '#A21CAF', border: '#F5D0FE', label: 'MOVE-IN READY' };
     case 'COMPLETED':
-      return { bg: '#EAFBF1', text: '#15803D', border: '#BBF7D0', label: 'COMPLETED' };
+      return { bg: '#FDF2F2', text: '#940106', border: '#F5C2C4', label: 'COMPLETED' };
     default:
       return { bg: '#F3F4F6', text: '#374151', border: '#E5E7EB', label: stage };
   }
@@ -1351,7 +1362,26 @@ function getPaymentApplicationId(record: AdminRecord): string | number | undefin
   return typeof id === 'string' || typeof id === 'number' ? id : undefined;
 }
 
-function getPaymentPropertyType(record: AdminRecord): 'RENT' | 'LEASE' {
+function getPaymentPropertyType(
+  record: AdminRecord,
+  propertyLookup?: Record<string, AdminRecord>,
+): 'RENT' | 'LEASE' {
+  const appObj = (record.application && typeof record.application === 'object' ? record.application : undefined) as AdminRecord | undefined;
+  const onbObj = (record.onboarding && typeof record.onboarding === 'object' ? record.onboarding : undefined) as AdminRecord | undefined;
+  const propObj = (record.property && typeof record.property === 'object' ? record.property : undefined) as AdminRecord | undefined;
+  const trackerObj = (record.tracker && typeof record.tracker === 'object' ? record.tracker : undefined) as AdminRecord | undefined;
+  const trackerPayments = (trackerObj?.payments && typeof trackerObj.payments === 'object' ? trackerObj.payments : undefined) as AdminRecord | undefined;
+  const rawPropId =
+    record.propertyId ??
+    propObj?.id ??
+    appObj?.propertyId ??
+    onbObj?.propertyId ??
+    trackerObj?.propertyId;
+  const cachedProp =
+    propertyLookup && (typeof rawPropId === 'string' || typeof rawPropId === 'number') && String(rawPropId).trim()
+      ? propertyLookup[String(rawPropId).trim()]
+      : undefined;
+
   const nestedRecords = [
     record,
     record.application,
@@ -1359,6 +1389,9 @@ function getPaymentPropertyType(record: AdminRecord): 'RENT' | 'LEASE' {
     record.onboarding,
     record.property,
     record.tracker,
+    record.invitation,
+    trackerPayments,
+    cachedProp,
   ].filter(
     (value): value is AdminRecord =>
       Boolean(value) && typeof value === 'object' && !Array.isArray(value),
@@ -1366,8 +1399,59 @@ function getPaymentPropertyType(record: AdminRecord): 'RENT' | 'LEASE' {
   const propertyTypes = nestedRecords.flatMap(item => [
     String(item.propertyType ?? '').trim().toUpperCase(),
     String(item.listingType ?? '').trim().toUpperCase(),
+    String(item.leaseType ?? '').trim().toUpperCase(),
+    String(item.lookingFor ?? '').trim().toUpperCase(),
+    String(item.purpose ?? '').trim().toUpperCase(),
+    String(item.agreementType ?? '').trim().toUpperCase(),
   ]);
-  return propertyTypes.includes('LEASE') ? 'LEASE' : 'RENT';
+  if (propertyTypes.some(t => t === 'LEASE' || t === 'LEASE_AGREEMENT')) {
+    return 'LEASE';
+  }
+  const hasLeaseStructure = Boolean(
+    record.leasePlan ||
+      record.leaseConfig ||
+      record.leaseDetails ||
+      trackerPayments?.leasePlan ||
+      Number(record.leaseAmount ?? 0) > 0 ||
+      getPaymentEntries(record).some(e => String(e.entryType ?? '').trim().toUpperCase() === 'LEASE'),
+  );
+  return hasLeaseStructure ? 'LEASE' : 'RENT';
+}
+
+function resolveOnboardingPropType(
+  record: AdminRecord,
+  propertyLookup?: Record<string, AdminRecord>,
+): 'RENT' | 'LEASE' {
+  const appObj = (record.application && typeof record.application === 'object' ? record.application : undefined) as AdminRecord | undefined;
+  const onbObj = (record.onboarding && typeof record.onboarding === 'object' ? record.onboarding : undefined) as AdminRecord | undefined;
+  const propObj = (record.property && typeof record.property === 'object' ? record.property : undefined) as AdminRecord | undefined;
+  const rawPropId =
+    record.propertyId ??
+    propObj?.id ??
+    appObj?.propertyId ??
+    onbObj?.propertyId;
+  const cachedProp =
+    propertyLookup && (typeof rawPropId === 'string' || typeof rawPropId === 'number') && String(rawPropId).trim()
+      ? propertyLookup[String(rawPropId).trim()]
+      : undefined;
+
+  const propType = String(
+    record?.propertyType ||
+    record?.tenancyType ||
+    appObj?.propertyType ||
+    appObj?.tenancyType ||
+    onbObj?.propertyType ||
+    onbObj?.tenancyType ||
+    propObj?.listingType ||
+    cachedProp?.listingType ||
+    cachedProp?.propertyType ||
+    'RENT',
+  ).trim().toUpperCase();
+
+  if (propType === 'LEASE' || propType === 'LEASE_AGREEMENT') {
+    return 'LEASE';
+  }
+  return getPaymentPropertyType(record, propertyLookup);
 }
 
 function getPaymentOnboardingId(record: AdminRecord): string | number | undefined {
@@ -1405,7 +1489,181 @@ export function isPaymentStatusPaid(status: unknown, entry?: any): boolean {
   ].includes(s);
 }
 
+function firstPositiveAmount(...values: unknown[]): number | undefined {
+  for (const v of values) {
+    if (v !== undefined && v !== null && v !== '') {
+      const n = typeof v === 'number' ? v : Number(v);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+  }
+  return undefined;
+}
+
+function getAdminPaymentFlags(
+  record: AdminRecord,
+  propertyLookupById?: Record<string, AdminRecord>,
+) {
+  const p = (
+    record?.payments && typeof record.payments === 'object' && !Array.isArray(record.payments)
+      ? record.payments
+      : {}
+  ) as AdminRecord;
+  const trackerObj = (
+    record?.tracker && typeof record.tracker === 'object' ? record.tracker : undefined
+  ) as AdminRecord | undefined;
+  const tp = (
+    trackerObj?.payments && typeof trackerObj.payments === 'object' ? trackerObj.payments : {}
+  ) as AdminRecord;
+  const pMerged: AdminRecord = { ...tp, ...p };
+
+  const entries: AdminRecord[] = Array.isArray(pMerged.entries) && pMerged.entries.length > 0
+    ? toAdminRecords(pMerged.entries)
+    : Array.isArray(record?.entries) && record.entries.length > 0
+      ? toAdminRecords(record.entries)
+      : Array.isArray(record?.paymentEntries) && record.paymentEntries.length > 0
+        ? toAdminRecords(record.paymentEntries)
+        : [];
+
+  const rentPayments: AdminRecord[] = Array.isArray(pMerged.rentPayments) && pMerged.rentPayments.length > 0
+    ? toAdminRecords(pMerged.rentPayments)
+    : Array.isArray(record?.rentPayments) && record.rentPayments.length > 0
+      ? toAdminRecords(record.rentPayments)
+      : [];
+
+  const stage = String(
+    record?.currentStage ?? record?.onboardingStage ?? record?.stage ?? '',
+  ).trim().toUpperCase().replace(/[\s-]+/g, '_');
+
+  const propType = propertyLookupById
+    ? resolveOnboardingPropType(record, propertyLookupById)
+    : String(
+        record?.propertyType ??
+        record?.tenancyType ??
+        (record?.application as AdminRecord | undefined)?.propertyType ??
+        'RENT',
+      ).trim().toUpperCase() === 'LEASE'
+      ? 'LEASE'
+      : 'RENT';
+  const isLease = propType === 'LEASE';
+
+  const leasePlan = (
+    (pMerged.leasePlan && typeof pMerged.leasePlan === 'object' ? pMerged.leasePlan : undefined) ??
+    (record?.leasePlan && typeof record.leasePlan === 'object' ? record.leasePlan : undefined)
+  ) as AdminRecord | undefined;
+  const depositPlan = (
+    (pMerged.depositPlan && typeof pMerged.depositPlan === 'object' ? pMerged.depositPlan : undefined) ??
+    (record?.depositPlan && typeof record.depositPlan === 'object' ? record.depositPlan : undefined)
+  ) as AdminRecord | undefined;
+
+  const leaseEntries = entries.filter(e => String(e.entryType ?? '').trim().toUpperCase() === 'LEASE');
+  const depositEntries = entries.filter(e => String(e.entryType ?? '').trim().toUpperCase() === 'DEPOSIT');
+
+  const isLeaseConfigured =
+    leaseEntries.length > 0 ||
+    Boolean(
+      pMerged.leaseComplete ||
+      record?.leaseComplete ||
+      record?.leasePaid ||
+      record?.leaseAmount ||
+      (leasePlan && Number(leasePlan.amount ?? 0) > 0),
+    );
+
+  const isLeasePaid = Boolean(
+    pMerged.leaseComplete ||
+    record?.leaseComplete ||
+    record?.leasePaid ||
+    String(pMerged.status ?? '').trim().toUpperCase() === 'COMPLETED' ||
+    leaseEntries.some(e => isPaymentStatusPaid(e.status ?? e.paymentStatus, e)) ||
+    stage === 'MOVE_IN' ||
+    stage === 'ONBOARDED' ||
+    stage === 'COMPLETED' ||
+    stage === 'COMPLETE',
+  );
+
+  const isDepositConfigured =
+    depositEntries.length > 0 ||
+    Boolean(
+      pMerged.depositComplete ||
+      record?.depositComplete ||
+      record?.depositPaid ||
+      (depositPlan && Number(depositPlan.totalAmount ?? 0) > 0),
+    );
+
+  const isDepositPaid = Boolean(
+    pMerged.depositComplete ||
+    record?.depositComplete ||
+    record?.depositPaid ||
+    (depositEntries.length > 0 && depositEntries.every(e => isPaymentStatusPaid(e.status ?? e.paymentStatus, e))),
+  );
+
+  const rentInitialPaid = Boolean(
+    pMerged.rentInitialPaid ||
+    record?.rentInitialPaid ||
+    rentPayments.some(r => isPaymentStatusPaid(r.status ?? r.paymentStatus, r)),
+  );
+
+  const isPaymentCompleted = Boolean(
+    String(pMerged.status ?? '').trim().toUpperCase() === 'COMPLETED' ||
+    record?.paymentComplete === true ||
+    record?.paymentsCleared === true ||
+    (isLease ? isLeasePaid : (isDepositPaid && rentInitialPaid)) ||
+    stage === 'MOVE_IN' ||
+    stage === 'ONBOARDED' ||
+    stage === 'COMPLETED' ||
+    stage === 'COMPLETE',
+  );
+
+  const hasCashPending = entries.some(
+    e =>
+      !isPaymentStatusPaid(e.status ?? e.paymentStatus, e) &&
+      String(e.collectionMethod ?? leasePlan?.collectionMethod ?? depositPlan?.collectionMethod ?? '')
+        .trim()
+        .toUpperCase() === 'CASH',
+  );
+
+  const badgeLabel = isPaymentCompleted
+    ? (String(pMerged.status ?? '').trim().toUpperCase() === 'COMPLETED' || stage === 'ONBOARDED' || stage === 'COMPLETED' || stage === 'COMPLETE'
+        ? 'COMPLETED'
+        : 'PAID')
+    : hasCashPending
+      ? 'CASH PENDING'
+      : 'AWAITING';
+
+  const caseId = getPaymentApplicationId(record) ?? getRecordId(record) ?? record?.id ?? record?.caseId ?? record?.applicationId;
+  const isFullyOnboarded = Boolean(
+    stage === 'ONBOARDED' ||
+    stage === 'COMPLETED' ||
+    stage === 'COMPLETE' ||
+    (caseId !== undefined && caseId !== null && propertyOccupancyStore.isOnboardingMoveInCompleted(caseId as Id)),
+  );
+
+  return {
+    p: pMerged,
+    entries,
+    rentPayments,
+    stage,
+    propType,
+    isLease,
+    leasePlan,
+    depositPlan,
+    leaseEntries,
+    depositEntries,
+    isLeaseConfigured,
+    isLeasePaid,
+    isDepositConfigured,
+    isDepositPaid,
+    rentInitialPaid,
+    isPaymentCompleted,
+    hasCashPending,
+    badgeLabel,
+    isFullyOnboarded,
+  };
+}
+
 function getPaymentDisplayStatus(record: AdminRecord): string {
+  const flags = getAdminPaymentFlags(record);
+  if (flags.isPaymentCompleted) return 'PAID / READY';
+
   const entries = getPaymentEntries(record);
   if (Array.isArray(entries) && entries.length > 0) {
     const allPaid = entries.every(entry => {
@@ -1502,7 +1760,12 @@ function getPaymentEntries(value: unknown): AdminRecord[] {
     payments.paymentEntries,
   ];
 
+  const trackerPayments = tracker.payments && typeof tracker.payments === 'object' && !Array.isArray(tracker.payments)
+    ? tracker.payments as AdminRecord
+    : {};
   const rentCandidates = [
+    payments.rentPayments,
+    trackerPayments.rentPayments,
     record.rentPayments,
     record.rentEntries,
     (record.rentConfig as AdminRecord | undefined)?.entries,
@@ -1551,34 +1814,6 @@ function getPaymentEntries(value: unknown): AdminRecord[] {
     }
   }
 
-  const rentAmt = getPaymentRentAmount(record);
-  const hasRentEntry = collected.some(e => e.isRent || String(e.description ?? '').toLowerCase().includes('rent'));
-  if (rentAmt && rentAmt > 0 && !hasRentEntry) {
-    const caseId = String(record.applicationId ?? record.onboardingId ?? record.id ?? 'curr');
-    const isRentPaid = Boolean(record.rentPaid || String(record.rentStatus ?? '').toUpperCase() === 'PAID');
-    const rentEntryId = record.rentEntryId ? String(record.rentEntryId) : `rent-${caseId}`;
-    const dueDay = Number(record.dueDay ?? (record.rentConfig as AdminRecord | undefined)?.dueDay ?? 5);
-    const now = new Date();
-    const dueDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(Math.min(28, Math.max(1, dueDay))).padStart(2, '0')}`;
-    collected.push({
-      id: rentEntryId,
-      entryId: rentEntryId,
-      description: 'Monthly Rent (Current Month)',
-      title: 'Monthly Rent',
-      type: 'RENT',
-      paymentType: 'ADVANCE_RENT',
-      amount: rentAmt,
-      amountDue: rentAmt,
-      amountPaid: isRentPaid ? rentAmt : 0,
-      currency: 'INR',
-      status: isRentPaid ? 'PAID' : (record.rentStatus ?? 'PENDING'),
-      paymentStatus: isRentPaid ? 'PAID' : (record.rentStatus ?? 'PENDING'),
-      collectionMethod: String(record.rentCollectionMethod ?? record.collectionMethod ?? 'CASH').toUpperCase(),
-      dueDate: record.rentDueDate ? String(record.rentDueDate) : dueDate,
-      isRent: true,
-    });
-  }
-
   return collected;
 }
 
@@ -1591,6 +1826,8 @@ function getPaymentDepositAmount(record: AdminRecord): number | undefined {
   const app = (record.application && typeof record.application === 'object' ? record.application : undefined) as AdminRecord | undefined;
   const prop = (record.property && typeof record.property === 'object' ? record.property : undefined) as AdminRecord | undefined;
   const tracker = (record.tracker && typeof record.tracker === 'object' ? record.tracker : undefined) as AdminRecord | undefined;
+  const payments = (record.payments && typeof record.payments === 'object' && !Array.isArray(record.payments) ? record.payments : undefined) as AdminRecord | undefined;
+  const paymentsDepositPlan = (payments?.depositPlan && typeof payments.depositPlan === 'object' ? payments.depositPlan : undefined) as AdminRecord | undefined;
   const plan = (record.paymentPlan && typeof record.paymentPlan === 'object' ? record.paymentPlan : undefined) as AdminRecord | undefined;
   const agreements = Array.isArray(record.agreements) ? (record.agreements as AdminRecord[]) : [];
   const firstAgreement = agreements[0];
@@ -1601,6 +1838,12 @@ function getPaymentDepositAmount(record: AdminRecord): number | undefined {
     record.securityDeposit,
     record.totalAmount,
     record.deposit,
+    paymentsDepositPlan?.totalAmount,
+    paymentsDepositPlan?.depositAmount,
+    payments?.totalDepositAmount,
+    payments?.depositAmount,
+    payments?.totalPaid,
+    payments?.totalDue,
     depositConfig?.totalAmount,
     depositConfig?.depositAmount,
     depositConfig?.amount,
@@ -1656,6 +1899,9 @@ function getPaymentRentAmount(record: AdminRecord): number | undefined {
   const app = (record.application && typeof record.application === 'object' ? record.application : undefined) as AdminRecord | undefined;
   const prop = (record.property && typeof record.property === 'object' ? record.property : undefined) as AdminRecord | undefined;
   const tracker = (record.tracker && typeof record.tracker === 'object' ? record.tracker : undefined) as AdminRecord | undefined;
+  const payments = (record.payments && typeof record.payments === 'object' && !Array.isArray(record.payments) ? record.payments : undefined) as AdminRecord | undefined;
+  const paymentsLeasePlan = (payments?.leasePlan && typeof payments.leasePlan === 'object' ? payments.leasePlan : undefined) as AdminRecord | undefined;
+  const paymentsRentConfig = (payments?.rentConfig && typeof payments.rentConfig === 'object' ? payments.rentConfig : undefined) as AdminRecord | undefined;
   const plan = (record.paymentPlan && typeof record.paymentPlan === 'object' ? record.paymentPlan : undefined) as AdminRecord | undefined;
   const agreements = Array.isArray(record.agreements) ? (record.agreements as AdminRecord[]) : [];
   const firstAgreement = agreements[0];
@@ -1667,6 +1913,12 @@ function getPaymentRentAmount(record: AdminRecord): number | undefined {
     record.leaseAmount,
     record.leasePaymentAmount,
     record.amountDue,
+    paymentsLeasePlan?.amount,
+    paymentsRentConfig?.monthlyRent,
+    paymentsRentConfig?.rentAmount,
+    payments?.monthlyRent,
+    payments?.rentAmount,
+    payments?.leaseAmount,
     rentConfig?.monthlyRent,
     rentConfig?.rentAmount,
     rentConfig?.amount,
@@ -1734,7 +1986,7 @@ function getTenantApplicationStatus(record: AdminRecord): string {
 
 function getKycStatusColors(status: string): { backgroundColor: string; color: string } {
   if (['ACCEPTED', 'VERIFIED', 'FULLY_VERIFIED', 'FULL_DOCS_VERIFIED'].includes(status)) {
-    return { backgroundColor: '#EAFBF1', color: '#16834A' };
+    return { backgroundColor: '#FDF2F2', color: '#940106' };
   }
   if (['PENDING', 'PENDING_UPLOAD', 'AWAITING_REVIEW', 'SUBMITTED'].includes(status)) {
     return { backgroundColor: '#FFF5E7', color: '#9A5B00' };
@@ -2209,20 +2461,23 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
   const openCreateParamHandled = useRef(false);
   const invitationPrefillHandled = useRef<string | null>(null);
   const module = MODULES.find(item => item.name === (moduleName ?? route.name));
-  const isAdmin = hasPmsRole(sessionStore.getUser()?.role, 'ADMIN');
-  const isStaffTenantOperator = module !== undefined && [
-    'AdminRent',
-    'AdminLease',
-    'AdminApplications',
-    'AdminTenants',
-    'AdminKyc',
-    'AdminAgreements',
-    'AdminPayments',
-  ].includes(module.name) &&
-    hasPmsRole(sessionStore.getUser()?.role, 'STAFF');
-  const canAccessModule = isAdmin || isStaffTenantOperator;
-  const canManageAgreements = isAdmin || isStaffTenantOperator;
-  const canManagePortfolioPublication = isAdmin || isStaffTenantOperator;
+  const currentRole = normalizeUserRole(sessionStore.getUser());
+  const isAdmin = hasPmsRole(currentRole, 'ADMIN');
+  const isCompliance = isComplianceOfficerRole(currentRole);
+  const canAccessModule = module !== undefined && canAccessAdminScreen(currentRole, module.name);
+  const isReadOnly = module !== undefined && isScreenReadOnly(currentRole, module.name);
+  const canManageAgreements = canPerformAdminAction(currentRole, 'AdminAgreements', 'manage');
+  const canManagePortfolioPublication = canAccessModule && !isReadOnly;
+
+  useEffect(() => {
+    if (module && !canAccessModule) {
+      const landing = getRoleLandingRoute(currentRole);
+      navigation.reset({
+        index: 0,
+        routes: [{ name: landing.name }],
+      });
+    }
+  }, [canAccessModule, currentRole, module, navigation]);
   const [search, setSearch] = useState('');
   const [staffRoleFilter, setStaffRoleFilter] = useState('ALL');
   const [staffStatusFilter, setStaffStatusFilter] = useState<'ALL' | 'ACTIVE' | 'DISABLED'>('ALL');
@@ -2575,102 +2830,80 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
 
         let paymentSummary: AdminRecord = {};
 
-        if (applicationId !== undefined) {
-          try {
-            const appDetail = await getPmsAdminTenantApplication(applicationId);
-            if (appDetail && typeof appDetail === 'object' && !Array.isArray(appDetail)) {
-              paymentSummary = { ...paymentSummary, ...(appDetail as AdminRecord) };
-            }
-          } catch {
-            // ignore
-          }
+        const itemPayments = (
+          record.payments && typeof record.payments === 'object' && !Array.isArray(record.payments)
+            ? record.payments
+            : undefined
+        ) as AdminRecord | undefined;
+        if (itemPayments) {
+          const ipEntries = Array.isArray(itemPayments.entries) ? (itemPayments.entries as AdminRecord[]) : [];
+          const ipRentPayments = Array.isArray(itemPayments.rentPayments) ? (itemPayments.rentPayments as AdminRecord[]) : [];
+          const ipLeasePlan = itemPayments.leasePlan && typeof itemPayments.leasePlan === 'object' ? (itemPayments.leasePlan as AdminRecord) : undefined;
+          const ipDepositPlan = itemPayments.depositPlan && typeof itemPayments.depositPlan === 'object' ? (itemPayments.depositPlan as AdminRecord) : undefined;
+          const ipLeaseAmt = firstPositiveAmount(ipLeasePlan?.amount, itemPayments.leaseAmount, ipEntries.find(e => String(e.entryType ?? '').toUpperCase() === 'LEASE')?.amount);
+          const ipDepositAmt = firstPositiveAmount(ipDepositPlan?.totalAmount, itemPayments.totalDepositAmount, itemPayments.depositAmount);
+          const ipRentAmt = firstPositiveAmount((itemPayments.rentConfig as AdminRecord | undefined)?.monthlyRent, itemPayments.monthlyRent, ipRentPayments[0]?.amount);
+          paymentSummary = {
+            ...paymentSummary,
+            payments: itemPayments,
+            ...(ipEntries.length > 0 ? { entries: ipEntries, paymentEntries: ipEntries } : {}),
+            ...(ipRentPayments.length > 0 ? { rentPayments: ipRentPayments } : {}),
+            ...(ipLeasePlan ? { leasePlan: ipLeasePlan, leaseConfig: ipLeasePlan } : {}),
+            ...(ipDepositPlan ? { depositPlan: ipDepositPlan, depositConfig: ipDepositPlan } : {}),
+            ...(ipLeaseAmt ? { leaseAmount: ipLeaseAmt } : {}),
+            ...(ipDepositAmt ? { totalDepositAmount: ipDepositAmt, depositAmount: ipDepositAmt, securityDeposit: ipDepositAmt } : {}),
+            ...(ipRentAmt ? { monthlyRent: ipRentAmt, rentAmount: ipRentAmt } : {}),
+            ...(itemPayments.leaseComplete !== undefined ? { leasePaid: itemPayments.leaseComplete === true, leaseComplete: itemPayments.leaseComplete === true } : {}),
+            ...(itemPayments.depositComplete !== undefined ? { depositPaid: itemPayments.depositComplete === true, depositComplete: itemPayments.depositComplete === true } : {}),
+            ...(itemPayments.rentInitialPaid !== undefined ? { rentInitialPaid: itemPayments.rentInitialPaid === true } : {}),
+            ...(String(itemPayments.status ?? '').trim().toUpperCase() === 'COMPLETED' ? { paymentsCleared: true, paymentComplete: true } : {}),
+          };
         }
 
-        for (const candId of uniqueIds) {
-          try {
-            const payments = await getTenantPayments(candId);
-            if (Array.isArray(payments) && payments.length > 0) {
-              const totalDeposit = payments.reduce((sum, p) => sum + (Number(p.amountDue) || 0), 0);
-              const depositPayments = payments.filter(payment =>
-                !payment.isRentPayment &&
-                !String(payment.description ?? '').toLowerCase().includes('rent'),
-              );
-              const allDepositsPaid = depositPayments.length > 0 &&
-                depositPayments.every(payment => isPaymentStatusPaid(payment.status, payment));
-              const hasRentSchedule = Boolean(getPaymentRentAmount(paymentSummary));
-              const hasRentEntry = payments.some(payment =>
-                payment.isRentPayment ||
-                String(payment.description ?? '').toLowerCase().includes('rent'),
-              );
-              const isAllPaid =
-                payments.length > 0 &&
-                payments.every(payment => isPaymentStatusPaid(payment.status, payment)) &&
-                (!hasRentSchedule || hasRentEntry);
-              const anyPaid = payments.some(p => isPaymentStatusPaid(p.status, p));
-              paymentSummary = {
-                ...paymentSummary,
-                paymentEntries: payments,
-                entries: payments,
-                totalDepositAmount: totalDeposit > 0 ? totalDeposit : paymentSummary.totalDepositAmount,
-                depositAmount: totalDeposit > 0 ? totalDeposit : paymentSummary.depositAmount,
-                securityDeposit: totalDeposit > 0 ? totalDeposit : paymentSummary.securityDeposit,
-                paymentsCleared: isAllPaid,
-                paymentReady: isAllPaid,
-                ...(depositPayments.length > 0 ? {
-                  depositPaid: allDepositsPaid,
-                  depositStatus: allDepositsPaid ? 'PAID' : 'PENDING',
-                } : {}),
-                paymentStatus: isAllPaid ? 'PAID' : anyPaid ? 'PARTIALLY_PAID' : 'PENDING',
-              };
-              break;
-            }
-          } catch {
-            // ignore
-          }
-        }
+        const hasItemPaymentData = Boolean(
+          getPaymentEntries(paymentSummary).length > 0 ||
+          paymentSummary.leasePlan ||
+          paymentSummary.depositPlan ||
+          String(itemPayments?.status ?? '').trim().toUpperCase() === 'COMPLETED',
+        );
 
-        // Check lease details
-        for (const candId of uniqueIds) {
-          try {
-            const lease = await getTenantLeaseDetails(candId);
-            if (lease && typeof lease === 'object') {
-              const lRent = getPaymentRentAmount(lease as AdminRecord);
-              const lDeposit = getPaymentDepositAmount(lease as AdminRecord);
-              paymentSummary = {
-                ...paymentSummary,
-                leaseDetails: lease,
-                ...(lRent ? { monthlyRent: lRent, rentAmount: lRent, leaseAmount: lRent } : {}),
-                ...(lDeposit ? { totalDepositAmount: lDeposit, depositAmount: lDeposit, securityDeposit: lDeposit } : {}),
-              };
-              if (lRent || lDeposit) break;
-            }
-          } catch {
-            // ignore
-          }
-        }
-
-        // Check tenancy agreements
-        for (const candId of uniqueIds) {
-          try {
-            const agRes = await getTenantAgreements(candId);
-            const agList = Array.isArray(agRes) ? agRes : (agRes as any)?.agreements;
-            if (Array.isArray(agList) && agList.length > 0) {
-              for (const ag of agList) {
-                const agRent = getPaymentRentAmount(ag);
-                const agDeposit = getPaymentDepositAmount(ag);
-                if (agRent || agDeposit) {
-                  paymentSummary = {
-                    ...paymentSummary,
-                    agreements: agList,
-                    ...(agRent && !getPaymentRentAmount(paymentSummary) ? { monthlyRent: agRent, rentAmount: agRent } : {}),
-                    ...(agDeposit && !getPaymentDepositAmount(paymentSummary) ? { totalDepositAmount: agDeposit, depositAmount: agDeposit, securityDeposit: agDeposit } : {}),
-                  };
-                  break;
-                }
+        if (!hasItemPaymentData) {
+          for (const candId of uniqueIds) {
+            try {
+              const trackerRes = await getPmsAdminTenantOnboarding(candId);
+              if (trackerRes && typeof trackerRes === 'object' && !Array.isArray(trackerRes)) {
+                const tRec = trackerRes as AdminRecord;
+                const innerT = (tRec.tracker && typeof tRec.tracker === 'object' ? tRec.tracker : tRec) as AdminRecord;
+                const tp = (innerT.payments && typeof innerT.payments === 'object' ? innerT.payments : {}) as AdminRecord;
+                const tpEntries = Array.isArray(tp.entries) ? (tp.entries as AdminRecord[]) : [];
+                const tpRentPayments = Array.isArray(tp.rentPayments) ? (tp.rentPayments as AdminRecord[]) : [];
+                const tpLeasePlan = tp.leasePlan && typeof tp.leasePlan === 'object' ? (tp.leasePlan as AdminRecord) : undefined;
+                const tpDepositPlan = tp.depositPlan && typeof tp.depositPlan === 'object' ? (tp.depositPlan as AdminRecord) : undefined;
+                const leaseAmtNum = Number(tpLeasePlan?.amount ?? tp.leaseAmount ?? 0);
+                const depAmtNum = Number(tpDepositPlan?.totalAmount ?? tp.totalDepositAmount ?? 0);
+                paymentSummary = {
+                  ...paymentSummary,
+                  ...tRec,
+                  tracker: innerT,
+                  payments: tp,
+                  ...(tpEntries.length > 0 ? { entries: tpEntries, paymentEntries: tpEntries } : {}),
+                  ...(tpRentPayments.length > 0 ? { rentPayments: tpRentPayments } : {}),
+                  ...(tpLeasePlan ? { leasePlan: tpLeasePlan, leaseConfig: tpLeasePlan } : {}),
+                  ...(tpDepositPlan ? { depositPlan: tpDepositPlan, depositConfig: tpDepositPlan } : {}),
+                  ...(leaseAmtNum > 0 ? { leaseAmount: leaseAmtNum } : {}),
+                  ...(depAmtNum > 0 ? { totalDepositAmount: depAmtNum, depositAmount: depAmtNum, securityDeposit: depAmtNum } : {}),
+                  ...(tp.leaseComplete !== undefined ? { leasePaid: tp.leaseComplete === true, leaseComplete: tp.leaseComplete === true } : {}),
+                  ...(tp.depositComplete !== undefined ? { depositPaid: tp.depositComplete === true, depositComplete: tp.depositComplete === true } : {}),
+                  ...(tp.rentInitialPaid !== undefined ? { rentInitialPaid: tp.rentInitialPaid === true } : {}),
+                  ...(tp.cleared !== undefined || String(tp.status ?? '').trim().toUpperCase() === 'COMPLETED'
+                    ? { paymentsCleared: tp.cleared === true || String(tp.status ?? '').trim().toUpperCase() === 'COMPLETED', paymentComplete: tp.cleared === true || String(tp.status ?? '').trim().toUpperCase() === 'COMPLETED' }
+                    : {}),
+                };
+                if (tpEntries.length > 0 || tpLeasePlan || tpDepositPlan) break;
               }
+            } catch {
+              // ignore
             }
-          } catch {
-            // ignore
           }
         }
 
@@ -3171,13 +3404,24 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
     setApplicationActionSaving(true);
     try {
       await runPmsAdminAction('applications', recordId, 'approve', {
-        reason: 'Application approved by administrator',
+        internalNotes: 'Applicant details, property eligibility, occupancy and employment verified',
+        reason: 'Verification review completed by Admin',
       });
+      let refreshedApp: AdminRecord | null = null;
+      try {
+        const latest = await getPmsAdminTenantApplication(recordId);
+        if (latest && typeof latest === 'object') {
+          refreshedApp = latest as AdminRecord;
+        }
+      } catch {
+        // Fallback to optimistic APPROVED update if detail fetch fails
+      }
       const key = String(recordId);
       setPortfolioOverrides(current => ({
         ...current,
         [key]: {
           ...(current[key] ?? {}),
+          ...(refreshedApp ?? {}),
           status: 'APPROVED',
           applicationStatus: 'APPROVED',
         },
@@ -3185,10 +3429,12 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
       setDetailRecord(current => current && String(getRecordId(current)) === key
         ? {
           ...current,
+          ...(refreshedApp ?? {}),
           status: 'APPROVED',
           applicationStatus: 'APPROVED',
           application: {
             ...((current.application as AdminRecord) || {}),
+            ...(refreshedApp ?? {}),
             status: 'APPROVED',
             applicationStatus: 'APPROVED',
           },
@@ -3756,19 +4002,20 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
     const agreementId = agreement?.id ?? agreement?.agreementId;
     setAgreementOnboardingId(onboardingId);
     setEditingAgreementId(typeof agreementId === 'string' || typeof agreementId === 'number' ? agreementId : undefined);
-    const propertyType = String(record.propertyType ?? '').toUpperCase();
+    const propType = resolveOnboardingPropType(record, propertyLookupById);
     const agreementTypeValue = typeof agreement?.agreementType === 'string'
       ? agreement.agreementType
-      : propertyType === 'LEASE' ? 'LEASE_AGREEMENT' : 'RENTAL_AGREEMENT';
+      : propType === 'LEASE' ? 'LEASE_AGREEMENT' : 'RENTAL_AGREEMENT';
     const today = new Date();
     const signingDate = new Date(today);
     signingDate.setDate(signingDate.getDate() + 3);
     const agreementTypeLabel = agreementTypeValue === 'LEASE_AGREEMENT' ? 'Lease' : 'Rental';
+    const propertyName = getDisplayValue(record, ['propertyTitle', 'propertyName']);
     setAgreementType(agreementTypeValue);
     setAgreementTitle(
       typeof agreement?.title === 'string'
         ? agreement.title
-        : `${agreementTypeLabel} Agreement - Case #${String(onboardingId)}`,
+        : `${agreementTypeLabel} Agreement - ${propertyName ? `${propertyName} (Case #${String(onboardingId)})` : `Case #${String(onboardingId)}`}`,
     );
     setAgreementDescription(
       typeof agreement?.description === 'string'
@@ -3801,7 +4048,10 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
     setAgreementManagerLoading(true);
     setWorkflowRecords([]);
     try {
-      setWorkflowRecords(toAdminRecords(await getPmsTenantAgreements(onboardingId)));
+      const agreements = isCompliance
+        ? await getComplianceAgreements(onboardingId)
+        : await getPmsTenantAgreements(onboardingId);
+      setWorkflowRecords(toAdminRecords(agreements));
     } catch (requestError) {
       setAgreementManagerError(
         requestError instanceof Error ? requestError.message : 'Unable to load agreements for this case.',
@@ -4010,50 +4260,49 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
         }
       }
 
-      // Try fetching rent & lease details
+      // Fetch admin onboarding payment details (avoid ROLE_USER /api/tenant/... endpoints)
       let fetchedRent = getPaymentRentAmount(baseRec) ?? getPaymentRentAmount(record);
       let fetchedDeposit = getPaymentDepositAmount(baseRec) ?? getPaymentDepositAmount(record);
+      let fetchedPaymentEntries: AdminRecord[] = [];
 
       for (const candId of uniqueCandidateIds) {
         try {
-          const lease = await getTenantLeaseDetails(candId);
-          if (lease && typeof lease === 'object') {
-            const lRent = getPaymentRentAmount(lease as AdminRecord);
-            const lDeposit = getPaymentDepositAmount(lease as AdminRecord);
-            if (lRent && !fetchedRent) {
-              fetchedRent = lRent;
-              baseRec = { ...baseRec, leaseDetails: lease, monthlyRent: lRent, rentAmount: lRent };
-            }
-            if (lDeposit && !fetchedDeposit) {
-              fetchedDeposit = lDeposit;
-              baseRec = { ...baseRec, leaseDetails: lease, totalDepositAmount: lDeposit, depositAmount: lDeposit, securityDeposit: lDeposit };
-            }
+          const trackerRes = await getPmsAdminTenantOnboarding(candId);
+          if (trackerRes && typeof trackerRes === 'object' && !Array.isArray(trackerRes)) {
+            const tRec = trackerRes as AdminRecord;
+            const innerT = (tRec.tracker && typeof tRec.tracker === 'object' ? tRec.tracker : tRec) as AdminRecord;
+            const tp = (innerT.payments && typeof innerT.payments === 'object' ? innerT.payments : {}) as AdminRecord;
+            const tpEntries = Array.isArray(tp.entries) ? toAdminRecords(tp.entries) : [];
+            const tpRentPayments = Array.isArray(tp.rentPayments) ? toAdminRecords(tp.rentPayments) : [];
+            baseRec = {
+              ...baseRec,
+              ...tRec,
+              tracker: innerT,
+              payments: tp,
+              ...(tpEntries.length > 0 ? { entries: tpEntries, paymentEntries: tpEntries } : {}),
+              ...(tpRentPayments.length > 0 ? { rentPayments: tpRentPayments } : {}),
+              ...(tp.leasePlan && typeof tp.leasePlan === 'object' ? { leasePlan: tp.leasePlan, leaseConfig: tp.leasePlan } : {}),
+              ...(tp.depositPlan && typeof tp.depositPlan === 'object' ? { depositPlan: tp.depositPlan, depositConfig: tp.depositPlan } : {}),
+            };
+            fetchedPaymentEntries = [
+              ...tpEntries,
+              ...tpRentPayments.map(r => ({
+                ...r,
+                id: r.id ?? r.rentPaymentId,
+                entryId: r.id ?? r.rentPaymentId,
+                amount: Number(r.amountDue ?? r.amount ?? 0),
+                amountDue: Number(r.amountDue ?? r.amount ?? 0),
+                status: r.status ?? 'PENDING',
+                paymentStatus: r.status ?? 'PENDING',
+                description: r.description ?? `Monthly Rent (${String(r.billingMonth ?? `#${String(r.id ?? r.rentPaymentId ?? '')}`)})`,
+                dueDate: r.dueDate,
+                isRent: true,
+              })),
+            ];
+            if (tpEntries.length > 0 || tpRentPayments.length > 0 || tp.leasePlan || tp.depositPlan) break;
           }
         } catch {
-          // try next
-        }
-      }
-
-      for (const candId of uniqueCandidateIds) {
-        try {
-          const agRes = await getTenantAgreements(candId);
-          const agList = Array.isArray(agRes) ? agRes : (agRes as any)?.agreements;
-          if (Array.isArray(agList) && agList.length > 0) {
-            for (const ag of agList) {
-              const agRent = getPaymentRentAmount(ag);
-              const agDeposit = getPaymentDepositAmount(ag);
-              if (agRent && !fetchedRent) {
-                fetchedRent = agRent;
-                baseRec = { ...baseRec, agreements: agList, monthlyRent: agRent, rentAmount: agRent };
-              }
-              if (agDeposit && !fetchedDeposit) {
-                fetchedDeposit = agDeposit;
-                baseRec = { ...baseRec, agreements: agList, totalDepositAmount: agDeposit, depositAmount: agDeposit, securityDeposit: agDeposit };
-              }
-            }
-          }
-        } catch {
-          // ignore
+          // try next candidate ID
         }
       }
 
@@ -4087,52 +4336,6 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
             baseRec = { ...baseRec, property: propDetail, totalDepositAmount: dAmount, depositAmount: dAmount, securityDeposit: dAmount };
           }
         }
-      }
-
-      // Fetch actual itemized payment entries from tenant payment API
-      let fetchedPaymentEntries: AdminRecord[] = [];
-      for (const candId of uniqueCandidateIds) {
-        try {
-          const payments = await getTenantPayments(candId);
-          if (Array.isArray(payments) && payments.length > 0) {
-            fetchedPaymentEntries = payments.map(p => ({
-              ...p,
-              id: p.id ?? p.entryId,
-              entryId: p.entryId ?? p.id,
-              amount: p.amountDue,
-              status: p.status,
-              collectionMethod: p.collectionMethod,
-              dueDate: p.dueDate,
-              description: p.description,
-            })) as AdminRecord[];
-            break;
-          }
-        } catch {
-          // Try next candidate ID
-        }
-      }
-
-      // Fetch actual itemized rent payments if available
-      try {
-        const rentList = await getTenantRentPayments();
-        if (Array.isArray(rentList) && rentList.length > 0) {
-          const rentRecords = rentList.map(r => ({
-            ...r,
-            id: r.id ?? r.rentPaymentId,
-            entryId: r.id ?? r.rentPaymentId,
-            amount: Number(r.amountDue ?? r.amount ?? 0),
-            amountDue: Number(r.amountDue ?? r.amount ?? 0),
-            status: r.status,
-            paymentStatus: r.status,
-            description: r.description ?? `Monthly Rent #${r.id}`,
-            dueDate: r.dueDate,
-            isRent: true,
-            collectionMethod: r.collectionMethod ?? 'CASH',
-          })) as AdminRecord[];
-          fetchedPaymentEntries.push(...rentRecords);
-        }
-      } catch {
-        // ignore
       }
 
       // Fetch overdue/pending rent payments from admin endpoint
@@ -4246,14 +4449,15 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
         return next;
       });
 
-      // Auto-select the first pending cash deposit installment or pending rent entry
+      // Auto-select the first pending CASH entry (DEPOSIT or LEASE)
       const pendingCash = combinedEntries.find(e => {
-        const isRent = e.isRent || String(e.description ?? e.type ?? '').toLowerCase().includes('rent') || String(getPaymentEntryId(e) ?? '').startsWith('rent-');
-        if (isRent) return false;
+        const entryIdStr = String(getPaymentEntryId(e) ?? '');
+        const isRent = e.isRent || entryIdStr.startsWith('rent-') || String(e.entryType ?? '').toUpperCase() === 'RENT';
+        if (isRent || !/^\d+$/.test(entryIdStr)) return false;
         const method = String(e.collectionMethod ?? e.paymentMethod ?? '').trim().toUpperCase();
         const status = String(e.status ?? e.paymentStatus ?? 'PENDING').trim().toUpperCase();
-        const isPending = status !== 'PAID' && status !== 'COMPLETED' && status !== 'SETTLED' && status !== 'COLLECTED';
-        return isPending && (method === 'CASH' || method === '' || method === 'OFFLINE' || method === 'MANUAL');
+        const isPending = status === 'PENDING' || (!isPaymentStatusPaid(status, e) && status !== 'CANCELLED');
+        return isPending && method === 'CASH';
       });
 
       const pendingRent = combinedEntries.find(e => {
@@ -4305,6 +4509,9 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
     const requestedCollectionMethod = String(
       record.collectionMethod ?? summary.collectionMethod ?? '',
     ).trim().toUpperCase();
+    const defaultCashReceiptRef = dialog === 'cash'
+      ? `CASH-REC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`
+      : '';
     setPaymentForm({
       totalAmount: depositAmount,
       collectionMethod: requestedCollectionMethod === 'RAZORPAY' ? 'RAZORPAY' : 'CASH',
@@ -4318,12 +4525,12 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
       durationMonths: '12',
       dueDate: futureDateValue,
       entryId: '',
-      receiptReference: '',
+      receiptReference: defaultCashReceiptRef,
       settlementType: 'REFUND',
       settlementAmount: '',
       settlementReason: '',
       settlementReference: '',
-      settleAllDepositInstallments: true,
+      settleAllDepositInstallments: false,
     });
     void loadPaymentDetails(record);
   };
@@ -4368,25 +4575,28 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
       recordToUse.id,
     ].filter((val): val is Id => val !== undefined && val !== null && val !== '');
 
-    let payments: AdminRecord[] = [];
+    let payments: AdminRecord[] = getPaymentEntries(paymentDetailsData ?? recordToUse).filter(
+      e => !e.isRent && String(e.entryType ?? '').trim().toUpperCase() !== 'RENT',
+    );
     let lastFetchError: unknown;
-    for (const candId of candidateIds) {
-      try {
-        const result = await getTenantPayments(candId);
-        if (Array.isArray(result) && result.length > 0) {
-          payments = result.map(payment => ({
-            ...payment,
-            isRent: payment.isRentPayment,
-          }));
-          break;
-        }
-      } catch (paymentFetchError) {
-        lastFetchError = paymentFetchError;
-      }
-    }
-
     if (payments.length === 0) {
-      payments = getPaymentEntries(paymentDetailsData ?? recordToUse);
+      for (const candId of candidateIds) {
+        try {
+          const trackerRes = await getPmsAdminTenantOnboarding(candId);
+          if (trackerRes && typeof trackerRes === 'object' && !Array.isArray(trackerRes)) {
+            const tRec = trackerRes as AdminRecord;
+            const innerT = (tRec.tracker && typeof tRec.tracker === 'object' ? tRec.tracker : tRec) as AdminRecord;
+            const tp = (innerT.payments && typeof innerT.payments === 'object' ? innerT.payments : {}) as AdminRecord;
+            const tpEntries = Array.isArray(tp.entries) ? toAdminRecords(tp.entries) : [];
+            if (tpEntries.length > 0) {
+              payments = tpEntries;
+              break;
+            }
+          }
+        } catch (paymentFetchError) {
+          lastFetchError = paymentFetchError;
+        }
+      }
     }
     if (payments.length === 0) {
       throw lastFetchError ?? new Error('No payment entries are available to collect.');
@@ -4483,7 +4693,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
           return next;
         });
       } else if (paymentDialog === 'rent') {
-        const isLease = getPaymentPropertyType(paymentCaseRecord) === 'LEASE';
+        const isLease = getPaymentPropertyType(paymentCaseRecord, propertyLookupById) === 'LEASE';
         const configuredRent = !isLease ? parseAmount(paymentForm.monthlyRent, 'Monthly rent') : 0;
         const configuredLease = isLease ? parseAmount(paymentForm.leaseAmount, 'Lease payment amount') : 0;
         const rentValue = isLease ? configuredLease : configuredRent;
@@ -4953,9 +5163,10 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
     setAgreementHistoryLoading(true);
     setAgreementHistoryError(null);
     try {
-      setAgreementHistoryRecords(
-        toAdminRecords(await getPmsTenantAgreementHistory(onboardingId, agreementId)),
-      );
+      const history = isCompliance
+        ? await getComplianceAgreementHistory(agreementId)
+        : await getPmsTenantAgreementHistory(onboardingId, agreementId);
+      setAgreementHistoryRecords(toAdminRecords(history));
     } catch (requestError) {
       setAgreementHistoryRecords([]);
       setAgreementHistoryError(
@@ -4973,12 +5184,18 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
       return;
     }
     try {
-      const savedName = await downloadPmsTenantAgreementUserDocument(
-        onboardingId,
-        itemId,
-        getDisplayValue(item, ['uploadedFileName', 'userDocumentName', 'fileName']),
-        getDisplayValue(item, ['uploadedContentType', 'contentType', 'mimeType']),
-      );
+      const savedName = isCompliance
+        ? await downloadComplianceAgreementUserDocument(
+            itemId,
+            getDisplayValue(item, ['uploadedFileName', 'userDocumentName', 'fileName']),
+            getDisplayValue(item, ['uploadedContentType', 'contentType', 'mimeType']),
+          )
+        : await downloadPmsTenantAgreementUserDocument(
+            onboardingId,
+            itemId,
+            getDisplayValue(item, ['uploadedFileName', 'userDocumentName', 'fileName']),
+            getDisplayValue(item, ['uploadedContentType', 'contentType', 'mimeType']),
+          );
       Alert.alert('Document saved', `${savedName} was saved to your device.`);
     } catch (downloadError) {
       Alert.alert(
@@ -5063,7 +5280,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
         const effectiveReason = reason.trim() || (decision === 'ACCEPTED' ? defaultReason : '');
 
         await reviewPmsAdminKycDocument(itemId, {
-          documentStatus: decision,
+          documentStatus: decision === 'CORRECTION_REQUIRED' ? 'RESUBMISSION_REQUIRED' : decision,
           reviewReason: effectiveReason,
           documentType,
         });
@@ -5727,11 +5944,14 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
     : [];
   const paymentDetailsEntries = getPaymentEntries(paymentDetailsData);
   const cashPaymentEntries = paymentDetailsEntries.filter(entry => {
+    const entryIdStr = String(getPaymentEntryId(entry) ?? '');
+    if (!/^\d+$/.test(entryIdStr)) return false;
+    if (entry.isRent || String(entry.entryType ?? '').trim().toUpperCase() === 'RENT') return false;
     const status = String(entry.status ?? entry.paymentStatus ?? 'PENDING').trim().toUpperCase();
-    const isPaid = status === 'PAID' || status === 'COMPLETED' || status === 'SETTLED';
+    const isPaid = isPaymentStatusPaid(status, entry);
     if (isPaid) return false;
     const method = String(entry.collectionMethod ?? entry.paymentMethod ?? '').trim().toUpperCase();
-    return method === 'CASH' || method === '' || method === 'OFFLINE' || method === 'MANUAL' || entry.isRent || String(entry.description ?? entry.type ?? '').toLowerCase().includes('rent');
+    return method === 'CASH';
   });
   const activeAgreementRecords = workflowRecords.filter(
     agreement => getTenantAgreementStatus(agreement) !== 'ARCHIVED',
@@ -5744,7 +5964,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
     { label: 'Total onboarding', value: allAgreementOnboardingRecords.length, color: '#28334D', tint: '#F3F4F6', icon: 'fileText' as const },
     { label: 'Agreement stage', value: allAgreementOnboardingRecords.filter(record => getOnboardingStage(record) === 'AGREEMENT').length, color: '#7B2CBF', tint: '#F4EBFF', icon: 'edit' as const },
     { label: 'Pending KYC / docs', value: allAgreementOnboardingRecords.filter(record => getOnboardingStage(record) === 'KYC').length, color: '#B97017', tint: '#FFF5E7', icon: 'clock' as const },
-    { label: 'Onboarded / active', value: allAgreementOnboardingRecords.filter(isOnboardingCompleted).length, color: '#16834A', tint: '#EAFBF1', icon: 'check' as const },
+    { label: 'Onboarded / active', value: allAgreementOnboardingRecords.filter(isOnboardingCompleted).length, color: '#940106', tint: '#FDF2F2', icon: 'check' as const },
   ];
   const selectedAgreementOnboardingRecord = allAgreementOnboardingRecords.find(record =>
     String(getRecordId(record) ?? '') === expandedWorkflowId,
@@ -5769,7 +5989,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
     allKycRecords.filter(record => statuses.includes(getCaseKycStatus(record))).length;
   const kycSummaryCards = [
     { label: 'Total cases', value: allKycRecords.length, color: '#28334D', tint: '#F3F4F6', icon: 'fileText' as const },
-    { label: 'Full docs verified', value: countKycCasesWithStatus(['ACCEPTED', 'VERIFIED', 'FULLY_VERIFIED', 'FULL_DOCS_VERIFIED']), color: '#16834A', tint: '#EAFBF1', icon: 'shield' as const },
+    { label: 'Full docs verified', value: countKycCasesWithStatus(['ACCEPTED', 'VERIFIED', 'FULLY_VERIFIED', 'FULL_DOCS_VERIFIED']), color: '#940106', tint: '#FDF2F2', icon: 'shield' as const },
     { label: 'Awaiting review', value: countKycCasesWithStatus(['SUBMITTED', 'AWAITING_REVIEW']), color: '#2865F0', tint: '#EFF5FF', icon: 'clock' as const },
     { label: 'Pending upload', value: countKycCasesWithStatus(['PENDING', 'PENDING_UPLOAD']), color: '#B97017', tint: '#FFF5E7', icon: 'clock' as const },
     { label: 'Correction needed', value: countKycCasesWithStatus(['CORRECTION_REQUIRED', 'CORRECTION_NEEDED']), color: '#B42318', tint: '#FDECEC', icon: 'alert' as const },
@@ -5828,14 +6048,14 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
   const rentalSummary = [
     { label: 'Total Properties', value: allRentalRecords.length, color: '#1768CF', tint: '#E8F2FF', icon: 'building' as const },
     { label: 'Pending Approval', value: allRentalRecords.filter(record => getRentStatus(record) === 'PENDING').length, color: '#D97706', tint: '#FFF4DF', icon: 'clock' as const },
-    { label: 'Approved', value: allRentalRecords.filter(record => getRentStatus(record) === 'APPROVED').length, color: '#16834A', tint: '#E8FAF0', icon: 'check' as const },
+    { label: 'Approved', value: allRentalRecords.filter(record => getRentStatus(record) === 'APPROVED').length, color: '#940106', tint: '#E8FAF0', icon: 'check' as const },
     { label: 'Published', value: allRentalRecords.filter(record => isRentPublished(record)).length, color: '#6825D9', tint: '#F1EAFE', icon: 'compass' as const },
     { label: 'Available', value: allRentalRecords.filter(isRentAvailable).length, color: '#1768CF', tint: '#E8F2FF', icon: 'key' as const },
   ];
   const leaseSummary = [
     { label: 'Total Properties', value: allLeaseRecords.length, color: '#1768CF', tint: '#E8F2FF', icon: 'building' as const },
     { label: 'Pending Approval', value: allLeaseRecords.filter(record => getRentStatus(record) === 'PENDING').length, color: '#D97706', tint: '#FFF4DF', icon: 'clock' as const },
-    { label: 'Approved', value: allLeaseRecords.filter(record => getRentStatus(record) === 'APPROVED').length, color: '#16834A', tint: '#E8FAF0', icon: 'check' as const },
+    { label: 'Approved', value: allLeaseRecords.filter(record => getRentStatus(record) === 'APPROVED').length, color: '#940106', tint: '#E8FAF0', icon: 'check' as const },
     { label: 'Published', value: allLeaseRecords.filter(record => isRentPublished(record)).length, color: '#6825D9', tint: '#F1EAFE', icon: 'compass' as const },
     { label: 'Available', value: allLeaseRecords.filter(record => getLeaseOccupancy(record) === 'AVAILABLE').length, color: '#1768CF', tint: '#E8F2FF', icon: 'key' as const },
   ];
@@ -6223,7 +6443,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
               {([
                 { label: 'Total applications', key: 'TOTAL', value: allApplicationRecords.length, color: '#364152', tint: '#F3F4F6' },
-                { label: 'Approved', key: 'APPROVED', value: allApplicationRecords.filter(record => getTenantApplicationStatus(record) === 'APPROVED').length, color: '#16834A', tint: '#EAFBF1' },
+                { label: 'Approved', key: 'APPROVED', value: allApplicationRecords.filter(record => getTenantApplicationStatus(record) === 'APPROVED').length, color: '#940106', tint: '#FDF2F2' },
                 { label: 'Under review', key: 'UNDER_REVIEW', value: allApplicationRecords.filter(record => getTenantApplicationStatus(record) === 'UNDER_REVIEW').length, color: '#6D48C6', tint: '#F3EEFF' },
                 { label: 'Pending / Action', key: 'PENDING_ACTION', value: allApplicationRecords.filter(record => getTenantApplicationStatus(record) === 'PENDING_ACTION').length, color: '#B97017', tint: '#FFF5E7' },
               ] as const).map(item => (
@@ -6490,7 +6710,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                       {item.count}
                     </AppText>
                     {item.badgeText ? (
-                      <AppText variant="caption" color="#16834A" style={{ fontSize: 10, fontWeight: '700', marginTop: 2 }}>
+                      <AppText variant="caption" color="#940106" style={{ fontSize: 10, fontWeight: '700', marginTop: 2 }}>
                         {item.badgeText}
                       </AppText>
                     ) : null}
@@ -6716,9 +6936,9 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
               </AppText>
             ) : null}
             {!applicationKycLoading && hasRequiredAcceptedKycDocuments(applicationKycRecords) ? (
-              <View style={{ marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: '#EAFBF1', borderWidth: 1, borderColor: '#B7E4C7' }}>
-                <AppText variant="label" color="#16834A">KYC Fully Verified &amp; Accepted</AppText>
-                <AppText variant="caption" color="#16834A">
+              <View style={{ marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: '#FDF2F2', borderWidth: 1, borderColor: '#B7E4C7' }}>
+                <AppText variant="label" color="#940106">KYC Fully Verified &amp; Accepted</AppText>
+                <AppText variant="caption" color="#940106">
                   Accepted IDENTITY and ADDRESS_PROOF documents are present.
                 </AppText>
                 <Button
@@ -7186,7 +7406,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
             </View>
           </View>
         ) : null}
-        {module.canCreate && module.name !== 'AdminInvitations' ? (
+        {!isReadOnly && module.canCreate && module.name !== 'AdminInvitations' ? (
           <Button
             label={module.name === 'AdminStaff'
               ? 'Create Staff Management'
@@ -7210,7 +7430,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
             ]}>
             <AppText
               variant="label"
-              color={portfolioActionNotice.success ? '#16834A' : colors.error}>
+              color={portfolioActionNotice.success ? '#940106' : colors.error}>
               {portfolioActionNotice.message}
             </AppText>
           </View>
@@ -7358,147 +7578,305 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                 />
               </View>
             </Card>
-          ) : module.name === 'AdminPayments' ? (
-            <View
-              key={String(getPaymentApplicationId(record) ?? getRecordId(record) ?? index)}
-              style={[styles.paymentDesignCard, { marginHorizontal: spacing.md }]}>
-              {/* Card Header Row: Avatar, Name, Case ID with Copy, Status Badge */}
-              <View style={styles.paymentDesignCardHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
-                  <View style={styles.paymentDesignAvatar}>
-                    <Icon name="user" size={22} color="#7F1D1D" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="h3" color="#0F172A" style={{ fontWeight: '800', fontSize: 18 }} numberOfLines={1}>
-                      {getDisplayValue(record, ['tenantName', 'applicantName', 'customerName', 'fullName', 'name']) ?? 'Tenant'}
-                    </AppText>
-                    <Pressable
-                      style={styles.paymentCaseIdPill}
-                      onPress={() => {
-                        const caseId = String(getPaymentApplicationId(record) ?? getRecordId(record) ?? '');
-                        if (caseId) {
-                          Clipboard.setString(caseId);
-                          Alert.alert('Copied', `Case ID #${caseId} copied to clipboard`);
-                        }
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel="Copy Case ID">
-                      <AppText variant="caption" color="#64748B" style={{ fontWeight: '600', fontSize: 12 }}>
-                        Case ID: {String(getPaymentApplicationId(record) ?? getRecordId(record) ?? '—')}
+          ) : module.name === 'AdminPayments' ? (() => {
+            const flags = getAdminPaymentFlags(record, propertyLookupById);
+            const {
+              p,
+              entries,
+              rentPayments,
+              propType,
+              isLease,
+              leasePlan,
+              depositPlan,
+              isLeaseConfigured,
+              isLeasePaid,
+              isPaymentCompleted,
+              hasCashPending,
+              badgeLabel,
+              isFullyOnboarded,
+            } = flags;
+            const leaseEntry = entries.find(e => String(e.entryType ?? '').trim().toUpperCase() === 'LEASE') ?? entries[0];
+            const leaseAmountNum = firstPositiveAmount(
+              leasePlan?.amount,
+              leaseEntry?.amount,
+              leaseEntry?.amountDue,
+              p.totalPaid,
+              p.totalDue,
+              record.leaseAmount,
+              getPaymentRentAmount(record),
+            );
+            const leaseCollectionMethod = String(
+              leasePlan?.collectionMethod ?? leaseEntry?.collectionMethod ?? '',
+            ).trim().toUpperCase();
+            const depositEntriesSum = flags.depositEntries.reduce(
+              (sum, e) => sum + (Number(e.amount ?? e.amountDue ?? 0) || 0),
+              0,
+            );
+            const depositAmountNum = firstPositiveAmount(
+              depositPlan?.totalAmount,
+              depositEntriesSum > 0 ? depositEntriesSum : undefined,
+              p.totalPaid,
+              p.totalDue,
+              getPaymentDepositAmount(record),
+            );
+            const rentAmountNum = firstPositiveAmount(
+              (p.rentConfig as AdminRecord | undefined)?.monthlyRent,
+              rentPayments[0]?.amount,
+              rentPayments[0]?.amountDue,
+              getPaymentRentAmount(record),
+            );
+
+            return (
+              <View
+                key={String(getPaymentApplicationId(record) ?? getRecordId(record) ?? index)}
+                style={[styles.paymentDesignCard, { marginHorizontal: spacing.md }]}>
+                {/* Card Header Row: Avatar, Name, Case ID with Copy, Property Type + Status Badge */}
+                <View style={styles.paymentDesignCardHeader}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+                    <View style={styles.paymentDesignAvatar}>
+                      <Icon name="user" size={22} color="#7F1D1D" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="h3" color="#0F172A" style={{ fontWeight: '800', fontSize: 18 }} numberOfLines={1}>
+                        {getDisplayValue(record, ['tenantName', 'applicantName', 'customerName', 'fullName', 'name']) ?? 'Tenant'}
                       </AppText>
-                      <Icon name="copy" size={12} color="#64748B" />
-                    </Pressable>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <Pressable
+                          style={styles.paymentCaseIdPill}
+                          onPress={() => {
+                            const caseId = String(getPaymentApplicationId(record) ?? getRecordId(record) ?? '');
+                            if (caseId) {
+                              Clipboard.setString(caseId);
+                              Alert.alert('Copied', `Case ID #${caseId} copied to clipboard`);
+                            }
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Copy Case ID">
+                          <AppText variant="caption" color="#64748B" style={{ fontWeight: '600', fontSize: 12 }}>
+                            Case #{String(getPaymentApplicationId(record) ?? getRecordId(record) ?? '—')}
+                          </AppText>
+                          <Icon name="copy" size={12} color="#64748B" />
+                        </Pressable>
+                        <View style={{
+                          backgroundColor: isLease ? '#F3E8FF' : '#E0F2FE',
+                          paddingHorizontal: 8,
+                          paddingVertical: 2,
+                          borderRadius: 6,
+                        }}>
+                          <AppText variant="caption" color={isLease ? '#7E22CE' : '#0369A1'} style={{ fontWeight: '700', fontSize: 11 }}>
+                            {propType}
+                          </AppText>
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+
+                  {/* Status Badge */}
+                  <View style={[
+                    styles.paymentDesignBadge,
+                    isPaymentCompleted ? styles.paymentDesignBadgePaid : styles.paymentDesignBadgeAwaiting,
+                  ]}>
+                    <Icon
+                      name={isPaymentCompleted ? 'checkCircle' : 'clock'}
+                      size={14}
+                      color={isPaymentCompleted ? '#940106' : '#D97706'}
+                    />
+                    <AppText
+                      variant="caption"
+                      style={[
+                        styles.paymentDesignBadgeText,
+                        { color: isPaymentCompleted ? '#940106' : '#92400E' },
+                      ]}>
+                      {badgeLabel}
+                    </AppText>
                   </View>
                 </View>
 
-                {/* Status Badge */}
-                <View style={[
-                  styles.paymentDesignBadge,
-                  isPaymentCleared(record) ? styles.paymentDesignBadgePaid : styles.paymentDesignBadgeAwaiting,
-                ]}>
-                  <Icon
-                    name={isPaymentCleared(record) ? 'checkCircle' : 'clock'}
-                    size={14}
-                    color={isPaymentCleared(record) ? '#16A34A' : '#D97706'}
-                  />
-                  <AppText
-                    variant="caption"
-                    style={[
-                      styles.paymentDesignBadgeText,
-                      { color: isPaymentCleared(record) ? '#166534' : '#92400E' },
-                    ]}>
-                    {isPaymentCleared(record) ? 'PAID / READY' : 'AWAITING PAY'}
-                  </AppText>
-                </View>
+                {isLease ? (
+                  <>
+                    {/* LEASE Payment Box (NO Deposit box) */}
+                    <View style={styles.paymentMetricsDualBox}>
+                      <View style={styles.paymentMetricHalf}>
+                        <Icon name="calendar" size={26} color="#7F1D1D" />
+                        <View style={{ flex: 1 }}>
+                          <AppText variant="caption" color="#64748B" style={{ fontWeight: '500', fontSize: 12 }}>
+                            Lease Payment{leaseCollectionMethod ? ` (${leaseCollectionMethod})` : ''}
+                          </AppText>
+                          <AppText variant="h3" color="#0F172A" style={{ fontWeight: '800', fontSize: 18 }} numberOfLines={1}>
+                            {leaseAmountNum !== undefined
+                              ? formatPaymentAmount(leaseAmountNum)
+                              : 'Not configured'}
+                          </AppText>
+                          {(leasePlan?.startDate || leasePlan?.endDate || leasePlan?.dueDate || leaseEntry?.dueDate) ? (
+                            <AppText variant="caption" color="#64748B" style={{ fontSize: 11, marginTop: 2 }} numberOfLines={1}>
+                              {[
+                                leasePlan?.startDate && leasePlan?.endDate
+                                  ? `${String(leasePlan.startDate)} → ${String(leasePlan.endDate)}`
+                                  : null,
+                                (leasePlan?.dueDate || leaseEntry?.dueDate)
+                                  ? `Due ${String(leasePlan?.dueDate ?? leaseEntry?.dueDate)}`
+                                  : null,
+                              ].filter(Boolean).join(' · ')}
+                            </AppText>
+                          ) : null}
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* LEASE Action Buttons */}
+                    <View style={styles.paymentButtonsRow}>
+                      {isPaymentCompleted || isLeasePaid ? (
+                        <Pressable
+                          style={[styles.paymentMoveInBtn, { flex: 1 }]}
+                          onPress={() => navigation.navigate('AdminMoveIn' as any)}
+                          accessibilityRole="button">
+                          <Icon name="key" size={16} color={colors.white} />
+                          <AppText variant="label" color={colors.white} style={{ fontWeight: '700', fontSize: 14 }}>
+                            {isFullyOnboarded ? 'Onboarded ✓' : 'Move-In Stage →'}
+                          </AppText>
+                        </Pressable>
+                      ) : !isLeaseConfigured ? (
+                        <Pressable
+                          style={styles.paymentOutlineBtn}
+                          onPress={() => openPaymentDialog(record, 'rent')}
+                          accessibilityRole="button">
+                          <Icon name="settings" size={16} color="#7F1D1D" />
+                          <AppText variant="label" color="#7F1D1D" style={{ fontWeight: '700', fontSize: 13.5 }}>
+                            Lease Config
+                          </AppText>
+                        </Pressable>
+                      ) : hasCashPending ? (
+                        <Pressable
+                          style={styles.paymentSolidBtn}
+                          onPress={() => openPaymentDialog(record, 'cash')}
+                          accessibilityRole="button">
+                          <Icon name="receipt" size={17} color={colors.white} />
+                          <AppText variant="label" color={colors.white} style={{ fontWeight: '700', fontSize: 14 }}>
+                            Record Cash
+                          </AppText>
+                        </Pressable>
+                      ) : (
+                        <View style={[styles.paymentOutlineBtn, { borderColor: '#CBD5E1', backgroundColor: '#F8FAFC' }]}>
+                          <Icon name="clock" size={15} color="#475569" />
+                          <AppText variant="caption" color="#475569" style={{ fontWeight: '700' }}>
+                            Awaiting Lease Payment
+                          </AppText>
+                        </View>
+                      )}
+
+                      <Pressable
+                        style={styles.paymentEyeBtn}
+                        onPress={() => openPaymentDialog(record, 'details')}
+                        accessibilityRole="button"
+                        accessibilityLabel="View details">
+                        <Icon name="eye" size={19} color="#7F1D1D" />
+                      </Pressable>
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    {/* RENT Metrics Box (Deposit & Monthly Rent) */}
+                    <View style={styles.paymentMetricsDualBox}>
+                      <View style={styles.paymentMetricHalf}>
+                        <Icon name="wallet" size={26} color="#7F1D1D" />
+                        <View style={{ flex: 1 }}>
+                          <AppText variant="caption" color="#64748B" style={{ fontWeight: '500', fontSize: 12 }}>
+                            Deposit
+                          </AppText>
+                          <AppText variant="h3" color="#0F172A" style={{ fontWeight: '800', fontSize: 18 }} numberOfLines={1}>
+                            {formatPaymentAmount(depositAmountNum)}
+                          </AppText>
+                        </View>
+                      </View>
+
+                      <View style={styles.paymentMetricDivider} />
+
+                      <View style={styles.paymentMetricHalf}>
+                        <Icon name="calendar" size={26} color="#7F1D1D" />
+                        <View style={{ flex: 1 }}>
+                          <AppText variant="caption" color="#64748B" style={{ fontWeight: '500', fontSize: 12 }}>
+                            Monthly Rent
+                          </AppText>
+                          <AppText variant="h3" color="#0F172A" style={{ fontWeight: '800', fontSize: 18 }} numberOfLines={1}>
+                            {formatPaymentAmount(rentAmountNum)}
+                          </AppText>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* Action Buttons */}
+                    {isPaymentCompleted ? (
+                      <View style={styles.paymentButtonsRow}>
+                        <Pressable
+                          style={[styles.paymentMoveInBtn, { flex: 1 }]}
+                          onPress={() => navigation.navigate('AdminMoveIn' as any)}
+                          accessibilityRole="button">
+                          <Icon name="key" size={16} color={colors.white} />
+                          <AppText variant="label" color={colors.white} style={{ fontWeight: '700', fontSize: 14 }}>
+                            {isFullyOnboarded ? 'Onboarded ✓' : 'Move-In Stage →'}
+                          </AppText>
+                        </Pressable>
+
+                        <Pressable
+                          style={styles.paymentEyeBtn}
+                          onPress={() => openPaymentDialog(record, 'details')}
+                          accessibilityRole="button"
+                          accessibilityLabel="View details">
+                          <Icon name="eye" size={19} color="#7F1D1D" />
+                        </Pressable>
+                      </View>
+                    ) : (
+                      <>
+                        {/* Row 2: Deposit Plan & Rent Config */}
+                        <View style={styles.paymentButtonsRow}>
+                          <Pressable
+                            style={styles.paymentOutlineBtn}
+                            onPress={() => openPaymentDialog(record, 'deposit')}
+                            accessibilityRole="button">
+                            <Icon name="fileText" size={16} color="#7F1D1D" />
+                            <AppText variant="label" color="#7F1D1D" style={{ fontWeight: '700', fontSize: 13.5 }}>
+                              Deposit Plan
+                            </AppText>
+                          </Pressable>
+
+                          <Pressable
+                            style={styles.paymentOutlineBtn}
+                            onPress={() => openPaymentDialog(record, 'rent')}
+                            accessibilityRole="button">
+                            <Icon name="settings" size={16} color="#7F1D1D" />
+                            <AppText variant="label" color="#7F1D1D" style={{ fontWeight: '700', fontSize: 13.5 }}>
+                              Rent Config
+                            </AppText>
+                          </Pressable>
+                        </View>
+
+                        {/* Row 3: Cash Receipt & Eye View button */}
+                        <View style={styles.paymentButtonsRow}>
+                          <Pressable
+                            style={styles.paymentSolidBtn}
+                            onPress={() => openPaymentDialog(record, 'cash')}
+                            accessibilityRole="button">
+                            <Icon name="receipt" size={17} color={colors.white} />
+                            <AppText variant="label" color={colors.white} style={{ fontWeight: '700', fontSize: 14 }}>
+                              Cash Receipt
+                            </AppText>
+                          </Pressable>
+
+                          <Pressable
+                            style={styles.paymentEyeBtn}
+                            onPress={() => openPaymentDialog(record, 'details')}
+                            accessibilityRole="button"
+                            accessibilityLabel="View details">
+                            <Icon name="eye" size={19} color="#7F1D1D" />
+                          </Pressable>
+                        </View>
+                      </>
+                    )}
+                  </>
+                )}
               </View>
-
-              {/* Metrics Box (Deposit & Monthly Rent) */}
-              <View style={styles.paymentMetricsDualBox}>
-                <View style={styles.paymentMetricHalf}>
-                  <Icon name="wallet" size={26} color="#7F1D1D" />
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="caption" color="#64748B" style={{ fontWeight: '500', fontSize: 12 }}>
-                      Deposit
-                    </AppText>
-                    <AppText variant="h3" color="#0F172A" style={{ fontWeight: '800', fontSize: 18 }} numberOfLines={1}>
-                      {formatPaymentAmount(getPaymentDepositAmount(record))}
-                    </AppText>
-                  </View>
-                </View>
-
-                <View style={styles.paymentMetricDivider} />
-
-                <View style={styles.paymentMetricHalf}>
-                  <Icon name="calendar" size={26} color="#7F1D1D" />
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="caption" color="#64748B" style={{ fontWeight: '500', fontSize: 12 }}>
-                      {getPaymentPropertyType(record) === 'LEASE' ? 'Lease Payment' : 'Monthly Rent'}
-                    </AppText>
-                    <AppText variant="h3" color="#0F172A" style={{ fontWeight: '800', fontSize: 18 }} numberOfLines={1}>
-                      {formatPaymentAmount(getPaymentRentAmount(record))}
-                    </AppText>
-                  </View>
-                </View>
-              </View>
-
-              {/* Action Buttons */}
-              {isPaymentCleared(record) ? (
-                <Pressable
-                  style={styles.paymentMoveInBtn}
-                  onPress={() => navigation.navigate('AdminMoveIn' as any)}
-                  accessibilityRole="button">
-                  <Icon name="key" size={16} color={colors.white} />
-                  <AppText variant="label" color={colors.white} style={{ fontWeight: '700', fontSize: 14 }}>
-                    Move-In (Keys) →
-                  </AppText>
-                </Pressable>
-              ) : null}
-
-              {/* Row 2: Deposit Plan & Rent Config */}
-              <View style={styles.paymentButtonsRow}>
-                <Pressable
-                  style={styles.paymentOutlineBtn}
-                  onPress={() => openPaymentDialog(record, 'deposit')}
-                  accessibilityRole="button">
-                  <Icon name="fileText" size={16} color="#7F1D1D" />
-                  <AppText variant="label" color="#7F1D1D" style={{ fontWeight: '700', fontSize: 13.5 }}>
-                    Deposit Plan
-                  </AppText>
-                </Pressable>
-
-                <Pressable
-                  style={styles.paymentOutlineBtn}
-                  onPress={() => openPaymentDialog(record, 'rent')}
-                  accessibilityRole="button">
-                  <Icon name="settings" size={16} color="#7F1D1D" />
-                  <AppText variant="label" color="#7F1D1D" style={{ fontWeight: '700', fontSize: 13.5 }}>
-                    {getPaymentPropertyType(record) === 'LEASE' ? 'Lease Config' : 'Rent Config'}
-                  </AppText>
-                </Pressable>
-              </View>
-
-              {/* Row 3: Cash Receipt & Eye View button */}
-              <View style={styles.paymentButtonsRow}>
-                <Pressable
-                  style={styles.paymentSolidBtn}
-                  onPress={() => openPaymentDialog(record, 'cash')}
-                  accessibilityRole="button">
-                  <Icon name="receipt" size={17} color={colors.white} />
-                  <AppText variant="label" color={colors.white} style={{ fontWeight: '700', fontSize: 14 }}>
-                    Cash Receipt
-                  </AppText>
-                </Pressable>
-
-                <Pressable
-                  style={styles.paymentEyeBtn}
-                  onPress={() => openPaymentDialog(record, 'details')}
-                  accessibilityRole="button"
-                  accessibilityLabel="View details">
-                  <Icon name="eye" size={19} color="#7F1D1D" />
-                </Pressable>
-              </View>
-            </View>
-          ) : isRentalModule ? (
+            );
+          })() : isRentalModule ? (
             <Card key={String(getRecordId(record) ?? index)} style={styles.portfolioPropertyCard}>
               <View style={styles.portfolioPropertyHeader}>
                 <View style={styles.portfolioPropertyHeading}>
@@ -7636,7 +8014,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                   <Button
                     label={portfolioActionId === String(getRecordId(record)) ? 'Approving…' : 'Approve'}
                     variant="secondary"
-                    textColor="#16834A"
+                    textColor="#940106"
                     fullWidth={false}
                     style={styles.portfolioApproveButton}
                     loading={portfolioActionId === String(getRecordId(record))}
@@ -7800,7 +8178,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                   <Button
                     label={portfolioActionId === String(getRecordId(record)) ? 'Approving…' : 'Approve'}
                     variant="secondary"
-                    textColor="#16834A"
+                    textColor="#940106"
                     fullWidth={false}
                     style={styles.portfolioApproveButton}
                     loading={portfolioActionId === String(getRecordId(record))}
@@ -8026,7 +8404,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                 case 'WITHDRAWN':
                   return { bg: '#EDE9FE', text: '#6D28D9' };
                 case 'APPROVED':
-                  return { bg: '#DCFCE7', text: '#15803D' };
+                  return { bg: '#FDF2F2', text: '#940106' };
                 case 'REJECTED':
                   return { bg: '#FEE2E2', text: '#B91C1C' };
                 case 'UNDER_REVIEW':
@@ -8268,7 +8646,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         ? `Property #${getDisplayValue(record, ['propertyId'])}`
                         : 'Property not provided')}
                     {' · '}
-                    {String(record.propertyType ?? '').toUpperCase() || 'PROPERTY'}
+                    {resolveOnboardingPropType(record, propertyLookupById)}
                   </AppText>
                   <AppText variant="caption" color={colors.muted} style={styles.agreementCaseContact}>
                     {[
@@ -8346,13 +8724,13 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           width: 42,
                           height: 42,
                           borderRadius: 21,
-                          backgroundColor: '#EAFBF1',
+                          backgroundColor: '#FDF2F2',
                           borderWidth: 1,
                           borderColor: '#B7E4C7',
                           alignItems: 'center',
                           justifyContent: 'center',
                         }}>
-                          <AppText variant="label" color="#16834A" style={{ fontWeight: '700' }}>
+                          <AppText variant="label" color="#940106" style={{ fontWeight: '700' }}>
                             {(getDisplayValue(record, ['tenantName', 'applicantName', 'customerName', 'name', 'fullName']) || 'TN')
                               .split(' ')
                               .map(p => p[0])
@@ -8371,7 +8749,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         </View>
                       </View>
                       <View style={{
-                        backgroundColor: isMoveInDone ? '#EAFBF1' : '#F4EBFF',
+                        backgroundColor: isMoveInDone ? '#FDF2F2' : '#F4EBFF',
                         borderColor: isMoveInDone ? '#B7E4C7' : '#E9D7FE',
                         borderWidth: 1,
                         borderRadius: 999,
@@ -8381,8 +8759,8 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         alignItems: 'center',
                         gap: 5,
                       }}>
-                        <Icon name={isMoveInDone ? 'check' : 'key'} size={13} color={isMoveInDone ? '#16834A' : '#7B2CBF'} />
-                        <AppText variant="caption" color={isMoveInDone ? '#16834A' : '#7B2CBF'} style={{ fontWeight: '700' }}>
+                        <Icon name={isMoveInDone ? 'check' : 'key'} size={13} color={isMoveInDone ? '#940106' : '#7B2CBF'} />
+                        <AppText variant="caption" color={isMoveInDone ? '#940106' : '#7B2CBF'} style={{ fontWeight: '700' }}>
                           {isMoveInDone ? 'MOVE-IN COMPLETED' : String(record.keyHandoverStatus ?? record.handoverStatus ?? 'READY FOR HANDOVER').replace(/_/g, ' ')}
                         </AppText>
                       </View>
@@ -8534,7 +8912,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         <AppText variant="caption" color={colors.muted} style={{ fontWeight: '700', fontSize: 10, letterSpacing: 0.5, textTransform: 'uppercase' }}>
                           Pipeline Progress
                         </AppText>
-                        <AppText variant="caption" color={stage === 'COMPLETED' ? '#15803D' : pmsAdminColors.primary} style={{ fontWeight: '700', fontSize: 11 }}>
+                        <AppText variant="caption" color={stage === 'COMPLETED' ? '#940106' : pmsAdminColors.primary} style={{ fontWeight: '700', fontSize: 11 }}>
                           {stage === 'COMPLETED' ? '5 of 5 Complete' : `Step ${(currentStageIdx >= 0 ? currentStageIdx : 0) + 1} of 5`}
                         </AppText>
                       </View>
@@ -8548,7 +8926,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                                 <View style={{
                                   flex: 1,
                                   height: 3,
-                                  backgroundColor: isDone || isCurrent ? '#16834A' : '#E2E8F0',
+                                  backgroundColor: isDone || isCurrent ? '#940106' : '#E2E8F0',
                                   marginHorizontal: 2,
                                   borderRadius: 1.5,
                                   marginBottom: 14,
@@ -8559,9 +8937,9 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                                   width: 22,
                                   height: 22,
                                   borderRadius: 11,
-                                  backgroundColor: isDone ? '#16834A' : isCurrent ? pmsAdminColors.primary : '#F1F5F9',
+                                  backgroundColor: isDone ? '#940106' : isCurrent ? pmsAdminColors.primary : '#F1F5F9',
                                   borderWidth: isCurrent ? 2 : 1,
-                                  borderColor: isDone ? '#16834A' : isCurrent ? pmsAdminColors.primary : '#CBD5E1',
+                                  borderColor: isDone ? '#940106' : isCurrent ? pmsAdminColors.primary : '#CBD5E1',
                                   alignItems: 'center',
                                   justifyContent: 'center',
                                 }}>
@@ -8575,7 +8953,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                                 </View>
                                 <AppText
                                   variant="caption"
-                                  color={isDone ? '#16834A' : isCurrent ? pmsAdminColors.primary : colors.muted}
+                                  color={isDone ? '#940106' : isCurrent ? pmsAdminColors.primary : colors.muted}
                                   style={{ fontSize: 9, fontWeight: isCurrent ? '700' : '500', marginTop: 2 }}>
                                   {step.label}
                                 </AppText>
@@ -8637,7 +9015,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           label="Move-In Completed ✓"
                           variant="outline"
                           fullWidth={false}
-                          style={{ ...styles.actionButton, borderColor: '#16834A' }}
+                          style={{ ...styles.actionButton, borderColor: '#940106' }}
                           onPress={() => openPropertyDetails(record)}
                         />
                       )}
@@ -8743,7 +9121,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         />
                       ) : null
                     ) : null}
-                    {module.name === 'AdminAgreements' ? (
+                    {module.name === 'AdminAgreements' && !isCompliance ? (
                       <Button
                         label="Payments"
                         variant="outline"
@@ -8766,7 +9144,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                             style={{
                               ...styles.actionButton,
                               ...(isMoveInDone
-                                ? { borderColor: '#16834A' }
+                                ? { borderColor: '#940106' }
                                 : { backgroundColor: '#7F1D1D', borderColor: '#7F1D1D' }),
                             }}
                             onPress={() => {
@@ -8801,7 +9179,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         onPress={() => { loadInterestHistory(record); }}
                       />
                     ) : null}
-                    {(module.name === 'AdminMoveIn' ? [] : ACTIONS[module.name] ?? [])
+                    {(isReadOnly || module.name === 'AdminMoveIn' ? [] : ACTIONS[module.name] ?? [])
                       .filter(item => !(
                         sessionStore.getUser()?.role === 'STAFF' &&
                         module.name === 'AdminApplications' &&
@@ -8823,7 +9201,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           style={module.name === 'AdminKyc'
                             ? { ...styles.actionButton, ...styles.kycCaseActionButton }
                             : item.action === 'approve'
-                              ? { ...styles.actionButton, backgroundColor: '#16834A', borderColor: '#16834A' }
+                              ? { ...styles.actionButton, backgroundColor: '#940106', borderColor: '#940106' }
                               : item.action === 'reject'
                                 ? { ...styles.actionButton, borderColor: '#C92A36' }
                                 : styles.actionButton}
@@ -8910,11 +9288,11 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                       </View>
                       {(hasRequiredAcceptedKycDocuments(workflowRecords) ||
                         Boolean(workflowSummary && hasRequiredAcceptedKycSummary(workflowSummary))) ? (
-                        <View style={{ padding: 12, borderRadius: 12, backgroundColor: '#EAFBF1', borderWidth: 1, borderColor: '#B7E4C7' }}>
-                          <AppText variant="label" color="#16834A">
+                        <View style={{ padding: 12, borderRadius: 12, backgroundColor: '#FDF2F2', borderWidth: 1, borderColor: '#B7E4C7' }}>
+                          <AppText variant="label" color="#940106">
                             KYC Fully Verified &amp; Accepted
                           </AppText>
-                          <AppText variant="caption" color="#16834A">
+                          <AppText variant="caption" color="#940106">
                             Accepted IDENTITY and ADDRESS_PROOF documents are present for this case.
                           </AppText>
                           <Button
@@ -8981,14 +9359,14 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                     ]}>
                       <AppText
                         variant="label"
-                        color={agreementProcessComplete ? '#16834A' : '#9A5B00'}>
+                        color={agreementProcessComplete ? '#940106' : '#9A5B00'}>
                         {agreementProcessComplete
                           ? 'Agreement process complete'
                           : 'Payment setup locked'}
                       </AppText>
                       <AppText
                         variant="caption"
-                        color={agreementProcessComplete ? '#16834A' : '#9A5B00'}>
+                        color={agreementProcessComplete ? '#940106' : '#9A5B00'}>
                         {agreementProcessComplete
                           ? `All ${activeAgreementRecords.length} active agreement(s) are acknowledged. Payments may proceed.`
                           : activeAgreementRecords.length === 0
@@ -9736,8 +10114,8 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         .filter(Boolean)
                         .map((amenity: string) => (
                           <View key={amenity} style={styles.pdpAmenityChip}>
-                            <Icon name="check" size={12} color="#166534" />
-                            <AppText variant="caption" color="#166534" style={{ fontWeight: '600', marginLeft: 4 }}>
+                            <Icon name="check" size={12} color="#940106" />
+                            <AppText variant="caption" color="#940106" style={{ fontWeight: '600', marginLeft: 4 }}>
                               {amenity}
                             </AppText>
                           </View>
@@ -9907,7 +10285,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           <View key={idx} style={styles.pdpAuditItem}>
                             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                               <View style={[styles.pdpAuditBadge, isVerified ? styles.pdpBadgeSuccess : isChanges ? styles.pdpBadgeWarning : styles.pdpBadgeNeutral]}>
-                                <AppText variant="caption" style={{ fontWeight: '700', fontSize: 11, color: isVerified ? '#166534' : isChanges ? '#B45309' : '#475569' }}>
+                                <AppText variant="caption" style={{ fontWeight: '700', fontSize: 11, color: isVerified ? '#940106' : isChanges ? '#B45309' : '#475569' }}>
                                   {entry.status ?? entry.action ?? 'Review Log'}
                                 </AppText>
                               </View>
@@ -9931,7 +10309,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                       <View style={styles.pdpAuditItem}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                           <View style={[styles.pdpAuditBadge, isPmsPropertyVerified(detailRecord) ? styles.pdpBadgeSuccess : styles.pdpBadgeWarning]}>
-                            <AppText variant="caption" style={{ fontWeight: '700', fontSize: 11, color: isPmsPropertyVerified(detailRecord) ? '#166534' : '#B45309' }}>
+                            <AppText variant="caption" style={{ fontWeight: '700', fontSize: 11, color: isPmsPropertyVerified(detailRecord) ? '#940106' : '#B45309' }}>
                               {isPmsPropertyVerified(detailRecord) ? 'Verified' : 'Pending Verification'}
                             </AppText>
                           </View>
@@ -10377,19 +10755,19 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         </View>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                           <AppText variant="caption" color={colors.muted}>KYC Status:</AppText>
-                          <AppText variant="caption" color={kycStatus === 'VERIFIED' ? '#16834A' : '#B97017'} style={{ fontWeight: '700' }}>
+                          <AppText variant="caption" color={kycStatus === 'VERIFIED' ? '#940106' : '#B97017'} style={{ fontWeight: '700' }}>
                             {kycStatus || 'PENDING'}
                           </AppText>
                         </View>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                           <AppText variant="caption" color={colors.muted}>Agreement Status:</AppText>
-                          <AppText variant="caption" color={agreementStatus === 'ACKNOWLEDGED' ? '#16834A' : '#B97017'} style={{ fontWeight: '700' }}>
+                          <AppText variant="caption" color={agreementStatus === 'ACKNOWLEDGED' ? '#940106' : '#B97017'} style={{ fontWeight: '700' }}>
                           {agreementStatus}
                         </AppText>
                       </View>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                         <AppText variant="caption" color={colors.muted}>Payment Status:</AppText>
-                        <AppText variant="caption" color={paymentStatus === 'PAID / READY' ? '#16834A' : '#C2410C'} style={{ fontWeight: '700' }}>
+                        <AppText variant="caption" color={paymentStatus === 'PAID / READY' ? '#940106' : '#C2410C'} style={{ fontWeight: '700' }}>
                           {paymentStatus}
                         </AppText>
                       </View>
@@ -10949,16 +11327,16 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                       borderRadius: 999,
                       borderWidth: 1,
                       borderColor: isApproved ? '#B7E4C7' : isRejected ? '#F8B4B4' : colors.border,
-                      backgroundColor: isApproved ? '#EAFBF1' : isRejected ? '#FDECEC' : '#FFF5E7',
+                      backgroundColor: isApproved ? '#FDF2F2' : isRejected ? '#FDECEC' : '#FFF5E7',
                     }}>
                       <Icon
                         name={isApproved ? 'check' : isRejected ? 'alert' : 'clock'}
                         size={14}
-                        color={isApproved ? '#16834A' : isRejected ? '#B42318' : '#B97017'}
+                        color={isApproved ? '#940106' : isRejected ? '#B42318' : '#B97017'}
                       />
                       <AppText
                         variant="caption"
-                        color={isApproved ? '#16834A' : isRejected ? '#B42318' : '#B97017'}
+                        color={isApproved ? '#940106' : isRejected ? '#B42318' : '#B97017'}
                         style={{ marginLeft: 6, fontWeight: '700' }}
                         numberOfLines={1}>
                         Application {appStatus.replace(/_/g, ' ')}
@@ -10972,7 +11350,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                             label={applicationActionSaving ? 'Approving…' : 'Approve'}
                             variant="primary"
                             fullWidth={false}
-                            style={{ backgroundColor: '#16834A', borderColor: '#16834A', minWidth: 90 }}
+                            style={{ backgroundColor: '#940106', borderColor: '#940106', minWidth: 90 }}
                             loading={applicationActionSaving}
                             disabled={detailLoading || applicationActionSaving}
                             onPress={() => handleApproveApplication(detailRecord)}
@@ -11082,9 +11460,9 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                 disabled={kycUploadSaving}
               />
               <View style={styles.kycUploadSafetyNote}>
-                <Icon name="shield" size={18} color="#16834A" />
+                <Icon name="shield" size={18} color="#940106" />
                 <View style={styles.kycDocTypeCopy}>
-                  <AppText variant="label" color="#16834A">Manual review required</AppText>
+                  <AppText variant="label" color="#940106">Manual review required</AppText>
                   <AppText variant="caption" color={colors.body}>
                     Uploading never marks a document accepted. Inspect it and record a separate decision.
                   </AppText>
@@ -11826,7 +12204,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                   <AppText color={colors.error} style={{ fontSize: 13, lineHeight: 18 }}>{operationError}</AppText>
                   {operationError.includes('Move-in requires') || operationError.includes('Prerequisites not met') ? (
                     <View style={{ marginTop: 8, padding: 10, backgroundColor: '#FFFFFF', borderRadius: 6, borderColor: '#FCA5A5', borderWidth: 1 }}>
-                      <AppText variant="caption" color="#166534" style={{ fontWeight: '700' }}>
+                      <AppText variant="caption" color="#940106" style={{ fontWeight: '700' }}>
                         Ensure all required onboarding steps are complete:
                       </AppText>
                       <AppText variant="caption" color="#334155" style={{ marginTop: 3 }}>
@@ -12028,10 +12406,10 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           backgroundColor: step1Approved ? '#F9FAFB' : step1Rejected ? '#FDECEC' : '#EFF5FF',
                         }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Icon name={step1Approved ? 'check' : step1Rejected ? 'alert' : 'fileText'} size={16} color={step1Approved ? '#16834A' : step1Rejected ? '#B42318' : '#2865F0'} />
+                            <Icon name={step1Approved ? 'check' : step1Rejected ? 'alert' : 'fileText'} size={16} color={step1Approved ? '#940106' : step1Rejected ? '#B42318' : '#2865F0'} />
                             <AppText variant="caption" color={colors.ink} style={{ fontWeight: '600' }}>1. Application &amp; Eligibility</AppText>
                           </View>
-                          <AppText variant="caption" color={step1Approved ? '#16834A' : step1Rejected ? '#B42318' : '#2865F0'} style={{ fontWeight: '700' }}>
+                          <AppText variant="caption" color={step1Approved ? '#940106' : step1Rejected ? '#B42318' : '#2865F0'} style={{ fontWeight: '700' }}>
                             {step1Approved ? 'APPROVED' : step1Rejected ? 'REJECTED' : 'UNDER REVIEW'}
                           </AppText>
                         </View>
@@ -12049,10 +12427,10 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           backgroundColor: step2Verified ? '#F9FAFB' : step2Correction ? '#FDECEC' : step2Awaiting ? '#FFF5E7' : '#F8FAFC',
                         }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Icon name={step2Verified ? 'check' : step2Correction ? 'alert' : 'shield'} size={16} color={step2Verified ? '#16834A' : step2Correction ? '#B42318' : step2Awaiting ? '#B97017' : '#94A3B8'} />
+                            <Icon name={step2Verified ? 'check' : step2Correction ? 'alert' : 'shield'} size={16} color={step2Verified ? '#940106' : step2Correction ? '#B42318' : step2Awaiting ? '#B97017' : '#94A3B8'} />
                             <AppText variant="caption" color={colors.ink} style={{ fontWeight: '600' }}>2. KYC Verification</AppText>
                           </View>
-                          <AppText variant="caption" color={step2Verified ? '#16834A' : step2Correction ? '#B42318' : step2Awaiting ? '#B97017' : '#94A3B8'} style={{ fontWeight: '700' }}>
+                          <AppText variant="caption" color={step2Verified ? '#940106' : step2Correction ? '#B42318' : step2Awaiting ? '#B97017' : '#94A3B8'} style={{ fontWeight: '700' }}>
                             {step2Verified ? 'VERIFIED' : step2Correction ? 'CORRECTION NEEDED' : step2Awaiting ? 'AWAITING DOCS / REVIEW' : 'PENDING'}
                           </AppText>
                         </View>
@@ -12070,10 +12448,10 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           backgroundColor: step3Signed ? '#F9FAFB' : step3InProgress ? '#FFF5E7' : '#F8FAFC',
                         }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Icon name={step3Signed ? 'check' : 'fileText'} size={16} color={step3Signed ? '#16834A' : step3InProgress ? '#B97017' : '#94A3B8'} />
+                            <Icon name={step3Signed ? 'check' : 'fileText'} size={16} color={step3Signed ? '#940106' : step3InProgress ? '#B97017' : '#94A3B8'} />
                             <AppText variant="caption" color={colors.ink} style={{ fontWeight: '600' }}>3. Digital Agreement</AppText>
                           </View>
-                          <AppText variant="caption" color={step3Signed ? '#16834A' : step3InProgress ? '#B97017' : '#94A3B8'} style={{ fontWeight: '700' }}>
+                          <AppText variant="caption" color={step3Signed ? '#940106' : step3InProgress ? '#B97017' : '#94A3B8'} style={{ fontWeight: '700' }}>
                             {step3Signed ? 'SIGNED & ACKNOWLEDGED' : step3InProgress ? 'PREPARATION / SIGNING' : 'PENDING'}
                           </AppText>
                         </View>
@@ -12091,10 +12469,10 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           backgroundColor: step4Settled ? '#F9FAFB' : step4Pending ? '#FFF5E7' : '#F8FAFC',
                         }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Icon name={step4Settled ? 'check' : 'calendar'} size={16} color={step4Settled ? '#16834A' : step4Pending ? '#B97017' : '#94A3B8'} />
+                            <Icon name={step4Settled ? 'check' : 'calendar'} size={16} color={step4Settled ? '#940106' : step4Pending ? '#B97017' : '#94A3B8'} />
                             <AppText variant="caption" color={colors.ink} style={{ fontWeight: '600' }}>4. Deposit &amp; Rent Payment</AppText>
                           </View>
-                          <AppText variant="caption" color={step4Settled ? '#16834A' : step4Pending ? '#B97017' : '#94A3B8'} style={{ fontWeight: '700' }}>
+                          <AppText variant="caption" color={step4Settled ? '#940106' : step4Pending ? '#B97017' : '#94A3B8'} style={{ fontWeight: '700' }}>
                             {step4Settled ? 'SETTLED' : step4Pending ? 'PAYMENT PENDING' : 'PENDING'}
                           </AppText>
                         </View>
@@ -12109,15 +12487,15 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           paddingVertical: 8,
                           paddingHorizontal: 12,
                           borderRadius: 8,
-                          backgroundColor: step5Completed ? '#EAFBF1' : step5Ready ? '#EAFBF1' : '#F8FAFC',
-                          borderColor: step5Completed || step5Ready ? '#86EFAC' : '#E2E8F0',
+                          backgroundColor: step5Completed ? '#FDF2F2' : step5Ready ? '#FDF2F2' : '#F8FAFC',
+                          borderColor: step5Completed || step5Ready ? '#F5C2C4' : '#E2E8F0',
                           borderWidth: 1,
                         }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Icon name={step5Completed ? 'check' : 'key'} size={16} color={step5Completed || step5Ready ? '#16834A' : '#94A3B8'} />
-                            <AppText variant="caption" color={step5Completed || step5Ready ? '#166534' : colors.ink} style={{ fontWeight: '700' }}>5. Key Handover &amp; Move-In</AppText>
+                            <Icon name={step5Completed ? 'check' : 'key'} size={16} color={step5Completed || step5Ready ? '#940106' : '#94A3B8'} />
+                            <AppText variant="caption" color={step5Completed || step5Ready ? '#940106' : colors.ink} style={{ fontWeight: '700' }}>5. Key Handover &amp; Move-In</AppText>
                           </View>
-                          <AppText variant="caption" color={step5Completed || step5Ready ? '#16834A' : '#94A3B8'} style={{ fontWeight: '700' }}>
+                          <AppText variant="caption" color={step5Completed || step5Ready ? '#940106' : '#94A3B8'} style={{ fontWeight: '700' }}>
                             {step5Completed ? 'COMPLETED' : step5Ready ? 'READY FOR HANDOVER' : 'PENDING'}
                           </AppText>
                         </View>
@@ -12188,7 +12566,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                           label="Tenancy Active ✓"
                           variant="outline"
                           fullWidth={false}
-                          style={{ borderColor: '#16834A', flex: 1 }}
+                          style={{ borderColor: '#940106', flex: 1 }}
                           onPress={() => setTrackerCaseRecord(null)}
                         />
                       )}
@@ -12260,6 +12638,11 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         <View style={styles.agreementStageBadge}>
                           <AppText variant="caption" color={colors.body}>
                             {getOnboardingStage(agreementManagerRecord).replace(/_/g, ' ')}
+                          </AppText>
+                        </View>
+                        <View style={styles.agreementStageBadge}>
+                          <AppText variant="caption" color={pmsAdminColors.primary} style={{ fontWeight: '700' }}>
+                            {resolveOnboardingPropType(agreementManagerRecord, propertyLookupById)}
                           </AppText>
                         </View>
                       </View>
@@ -12403,6 +12786,11 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                       <View style={styles.agreementStageBadge}>
                         <AppText variant="caption" color={colors.body}>
                           {getOnboardingStage(agreementManagerRecord).replace(/_/g, ' ')}
+                        </AppText>
+                      </View>
+                      <View style={styles.agreementStageBadge}>
+                        <AppText variant="caption" color={pmsAdminColors.primary} style={{ fontWeight: '700' }}>
+                          {resolveOnboardingPropType(agreementManagerRecord, propertyLookupById)}
                         </AppText>
                       </View>
                     </View>
@@ -12660,7 +13048,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                         ? 'Record Cash Collection'
                         : paymentDialog === 'settlement'
                           ? 'Deposit Settlement'
-                          : paymentCaseRecord && getPaymentPropertyType(paymentCaseRecord) === 'LEASE'
+                          : paymentCaseRecord && getPaymentPropertyType(paymentCaseRecord, propertyLookupById) === 'LEASE'
                             ? 'Configure Lease Payment'
                             : 'Configure Monthly Rent'}
               </AppText>
@@ -12713,7 +13101,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                     <AppText variant="caption" color={colors.muted}>
                       Case #{String(getPaymentApplicationId(paymentCaseRecord) ?? '—')}
                       {' · '}
-                      {getPaymentPropertyType(paymentCaseRecord)}
+                      {getPaymentPropertyType(paymentCaseRecord, propertyLookupById)}
                     </AppText>
                   </View>
                   {paymentDetailsError ? (
@@ -12755,7 +13143,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                             </View>
                             <View style={styles.paymentDetailCell}>
                               <AppText variant="caption" color={colors.muted}>
-                                {getPaymentPropertyType(paymentCaseRecord) === 'LEASE'
+                                {getPaymentPropertyType(paymentCaseRecord, propertyLookupById) === 'LEASE'
                                   ? 'LEASE PAYMENT'
                                   : 'MONTHLY RENT'}
                               </AppText>
@@ -12767,20 +13155,20 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                             </View>
                           </View>
                           {isPaymentCleared(paymentDetailsData ?? paymentCaseRecord) ? (
-                            <View style={{ backgroundColor: '#EAFBF1', borderColor: '#16834A', borderWidth: 1.5, borderRadius: 8, padding: 12, marginVertical: 10 }}>
+                            <View style={{ backgroundColor: '#FDF2F2', borderColor: '#940106', borderWidth: 1.5, borderRadius: 8, padding: 12, marginVertical: 10 }}>
                               <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                                <Icon name="check" size={18} color="#16834A" />
-                                <AppText variant="label" color="#16834A" style={{ marginLeft: 6, fontWeight: '700' }}>
+                                <Icon name="check" size={18} color="#940106" />
+                                <AppText variant="label" color="#940106" style={{ marginLeft: 6, fontWeight: '700' }}>
                                   Deposit & Rent Paid
                                 </AppText>
                               </View>
-                              <AppText variant="caption" color="#166534" style={{ marginBottom: 10 }}>
+                              <AppText variant="caption" color="#940106" style={{ marginBottom: 10 }}>
                                 Payments are cleared. You can now proceed to Move-In and Record Key Handover for this tenant.
                               </AppText>
                               <Button
                                 label="Go to Move-In & Key Handover →"
                                 fullWidth={false}
-                                style={{ backgroundColor: '#16834A', borderColor: '#16834A' }}
+                                style={{ backgroundColor: '#940106', borderColor: '#940106' }}
                                 onPress={() => {
                                   setPaymentDialog(null);
                                   navigation.navigate('AdminMoveIn' as any);
@@ -12800,7 +13188,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                                       `Payment entry #${String(entryId ?? '—')}`}
                                   </AppText>
                                   <View style={[styles.paymentStatusBadge, isPaid ? styles.paymentStatusPaid : styles.paymentStatusPending]}>
-                                    <AppText variant="caption" style={{ fontWeight: '700', color: isPaid ? '#16834A' : '#B97017' }}>
+                                    <AppText variant="caption" style={{ fontWeight: '700', color: isPaid ? '#940106' : '#B97017' }}>
                                       {String(entry.status ?? entry.paymentStatus ?? 'PENDING').toUpperCase()}
                                     </AppText>
                                   </View>
@@ -12827,37 +13215,42 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                               <Button
                                 label="Move-In & Key Handover →"
                                 fullWidth={false}
-                                style={{ ...styles.actionButton, backgroundColor: '#16834A', borderColor: '#16834A' }}
+                                style={{ ...styles.actionButton, backgroundColor: '#940106', borderColor: '#940106' }}
                                 onPress={() => {
                                   setPaymentDialog(null);
                                   navigation.navigate('AdminMoveIn' as any);
                                 }}
                               />
-                            ) : null}
-                            <Button
-                              label="Deposit Plan"
-                              variant="outline"
-                              fullWidth={false}
-                              style={styles.actionButton}
-                              onPress={() => openPaymentDialog(paymentCaseRecord, 'deposit')}
-                            />
-                            <Button
-                              label={getPaymentPropertyType(paymentCaseRecord) === 'LEASE'
-                                ? 'Lease Config'
-                                : 'Rent Config'}
-                              variant="outline"
-                              fullWidth={false}
-                              style={styles.actionButton}
-                              onPress={() => openPaymentDialog(paymentCaseRecord, 'rent')}
-                            />
-                            <Button
-                              label="Cash Receipt"
-                              variant="outline"
-                              fullWidth={false}
-                              style={styles.actionButton}
-                              onPress={() => openPaymentDialog(paymentCaseRecord, 'cash')}
-                            />
-                            {getPaymentPropertyType(paymentCaseRecord) !== 'LEASE' ? (
+                            ) : (
+                              <>
+                                {getPaymentPropertyType(paymentCaseRecord, propertyLookupById) !== 'LEASE' ? (
+                                  <Button
+                                    label="Deposit Plan"
+                                    variant="outline"
+                                    fullWidth={false}
+                                    style={styles.actionButton}
+                                    onPress={() => openPaymentDialog(paymentCaseRecord, 'deposit')}
+                                  />
+                                ) : null}
+                                <Button
+                                  label={getPaymentPropertyType(paymentCaseRecord, propertyLookupById) === 'LEASE'
+                                    ? 'Lease Config'
+                                    : 'Rent Config'}
+                                  variant="outline"
+                                  fullWidth={false}
+                                  style={styles.actionButton}
+                                  onPress={() => openPaymentDialog(paymentCaseRecord, 'rent')}
+                                />
+                                <Button
+                                  label="Cash Receipt"
+                                  variant="outline"
+                                  fullWidth={false}
+                                  style={styles.actionButton}
+                                  onPress={() => openPaymentDialog(paymentCaseRecord, 'cash')}
+                                />
+                              </>
+                            )}
+                            {getPaymentPropertyType(paymentCaseRecord, propertyLookupById) !== 'LEASE' ? (
                               <Button
                                 label={paymentSaving ? 'Generating…' : 'Generate current month rent'}
                                 fullWidth={false}
@@ -12987,7 +13380,7 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                     </>
                   ) : null}
                   {paymentDialog === 'rent' ? (
-                    getPaymentPropertyType(paymentCaseRecord) === 'LEASE' ? (
+                    getPaymentPropertyType(paymentCaseRecord, propertyLookupById) === 'LEASE' ? (
                       <>
                         <AppText variant="caption" color={colors.muted} style={styles.payloadHelp}>
                           Configure this tenant's lease amount, collection method, and lease term.
@@ -13092,9 +13485,9 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                                 alignItems: 'center',
                                 marginVertical: 8,
                                 padding: 10,
-                                backgroundColor: '#F0FDF4',
+                                backgroundColor: '#FDF2F2',
                                 borderRadius: 8,
-                                borderColor: '#BBF7D0',
+                                borderColor: '#F5C2C4',
                                 borderWidth: 1,
                                 gap: 8,
                               }}
@@ -13107,18 +13500,18 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                                 height: 20,
                                 borderRadius: 4,
                                 borderWidth: 1.5,
-                                borderColor: paymentForm.settleAllDepositInstallments ? '#16834A' : colors.muted,
-                                backgroundColor: paymentForm.settleAllDepositInstallments ? '#16834A' : 'transparent',
+                                borderColor: paymentForm.settleAllDepositInstallments ? '#940106' : colors.muted,
+                                backgroundColor: paymentForm.settleAllDepositInstallments ? '#940106' : 'transparent',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                               }}>
                                 {paymentForm.settleAllDepositInstallments ? <Icon name="check" size={14} color="#FFF" /> : null}
                               </View>
                               <View style={{ flex: 1 }}>
-                                <AppText variant="caption" style={{ fontWeight: '700', color: '#166534' }}>
+                                <AppText variant="caption" style={{ fontWeight: '700', color: '#940106' }}>
                                   Settle all pending deposit installments with this cash payment
                                 </AppText>
-                                <AppText variant="caption" style={{ color: '#15803D', fontSize: 11 }}>
+                                <AppText variant="caption" style={{ color: '#940106', fontSize: 11 }}>
                                   Applies this receipt to clear all remaining deposit installments together
                                 </AppText>
                               </View>
@@ -13144,10 +13537,14 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                                 ]}>
                                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                                   <AppText variant="label" style={{ fontWeight: '700' }}>
-                                    {entry.description ? String(entry.description) : `Deposit installment #${String(entryId)}`}
+                                    {String(entry.entryType ?? '').trim().toUpperCase() === 'LEASE'
+                                      ? `Lease Payment #${String(entryId)}`
+                                      : entry.description
+                                        ? String(entry.description)
+                                        : `Deposit installment #${String(entryId)}`}
                                   </AppText>
                                   <View style={[styles.paymentStatusBadge, isPaid ? styles.paymentStatusPaid : styles.paymentStatusPending]}>
-                                    <AppText variant="caption" style={{ fontWeight: '700', color: isPaid ? '#16834A' : '#B97017' }}>
+                                    <AppText variant="caption" style={{ fontWeight: '700', color: isPaid ? '#940106' : '#B97017' }}>
                                       {String(entry.status ?? entry.paymentStatus ?? 'PENDING').toUpperCase()}
                                     </AppText>
                                   </View>
@@ -13159,41 +13556,20 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                                   {[
                                     formatPaymentAmount(entry.amount ?? entry.amountDue),
                                     entry.dueDate ? `Due: ${entry.dueDate}` : null,
-                                    entry.collectionMethod ? `Method: ${String(entry.collectionMethod).toUpperCase() === 'RAZORPAY' ? 'CASH' : entry.collectionMethod}` : null,
+                                    entry.collectionMethod ? `Method: ${String(entry.collectionMethod).toUpperCase()}` : null,
                                   ].filter(Boolean).join(' · ')}
                                 </AppText>
                               </Pressable>
                             );
                           })}
                         </>
-                      ) : !paymentDetailsLoading && paymentDetailsEntries.length > 0 ? (
-                        <View style={{ backgroundColor: '#EFF6FF', borderColor: '#BFDBFE', borderWidth: 1, padding: 14, borderRadius: 8, marginBottom: 12 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-                            <Icon name="check" size={18} color="#16834A" />
-                            <AppText variant="label" color="#1E40AF" style={{ fontWeight: '700' }}>
-                              All Tracked Deposit Installments Settled
-                            </AppText>
-                          </View>
-                          <AppText variant="caption" color="#1E3A8A" style={{ lineHeight: 18, marginBottom: 10 }}>
-                            Security deposit installments for this case are marked settled. If the tenant is paying a monthly rent (e.g. Rent #20008, #20010) or another payment entry in cash at the counter, enter the Payment Entry ID and receipt reference below to record it.
-                          </AppText>
-                          <Button
-                            label="Go to Move-In & Key Handover →"
-                            fullWidth={false}
-                            style={{ backgroundColor: '#16834A', borderColor: '#16834A', alignSelf: 'flex-start' }}
-                            onPress={() => {
-                              closePaymentDialog();
-                              navigation.navigate('AdminMoveIn' as any);
-                            }}
-                          />
-                        </View>
-                      ) : !paymentDetailsLoading && paymentDetailsEntries.length === 0 ? (
+                      ) : !paymentDetailsLoading ? (
                         <View style={{ backgroundColor: '#FEF3C7', padding: 12, borderRadius: 8, marginBottom: 12 }}>
-                          <AppText variant="caption" color="#92400E" style={{ fontWeight: '600' }}>
-                            No payment entries were automatically found for this onboarding case.
+                          <AppText variant="caption" color="#92400E" style={{ fontWeight: '700' }}>
+                            No pending cash entries found for this case
                           </AppText>
                           <AppText variant="caption" color="#B45309" style={{ marginTop: 2, marginBottom: 8 }}>
-                            Retry entry lookup. Payment collection is available only for entries returned by the server.
+                            Cash collection requires a PENDING DEPOSIT or LEASE entry with collectionMethod = CASH.
                           </AppText>
                           <Button
                             label="Retry Finding Entries"
@@ -13292,7 +13668,14 @@ export function AdminModuleScreen({ moduleName }: { moduleName?: AdminModuleName
                             : 'Save Configuration'}
                     fullWidth={false}
                     loading={paymentSaving}
-                    disabled={paymentSaving}
+                    disabled={
+                      paymentSaving ||
+                      (paymentDialog === 'cash' && (
+                        cashPaymentEntries.length === 0 ||
+                        !paymentForm.entryId.trim() ||
+                        !paymentForm.receiptReference.trim()
+                      ))
+                    }
                     onPress={() => { submitPaymentAction(); }}
                   />
                 ) : null}
@@ -13818,7 +14201,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   paymentStatusPaid: {
-    backgroundColor: '#EAFBF1',
+    backgroundColor: '#FDF2F2',
   },
   paymentStatusPending: {
     backgroundColor: '#FFF5E7',
@@ -13958,9 +14341,9 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   paymentDesignBadgePaid: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     borderWidth: 1,
-    borderColor: '#86EFAC',
+    borderColor: '#F5C2C4',
   },
   paymentDesignBadgeAwaiting: {
     backgroundColor: '#FEF3C7',
@@ -14294,7 +14677,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   agreementCompletionReady: {
-    backgroundColor: '#EAFBF1',
+    backgroundColor: '#FDF2F2',
     borderColor: '#B7E4C7',
   },
   agreementCompletionPending: {
@@ -15660,7 +16043,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#B7E4C7',
     borderRadius: 12,
-    backgroundColor: '#EAFBF1',
+    backgroundColor: '#FDF2F2',
   },
   recordId: {
     marginTop: spacing.xs,
@@ -16352,8 +16735,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   pdpBadgeSuccess: {
-    backgroundColor: '#DCFCE7',
-    borderColor: '#BBF7D0',
+    backgroundColor: '#FDF2F2',
+    borderColor: '#F5C2C4',
   },
   pdpBadgeWarning: {
     backgroundColor: '#FEF3C7',
@@ -16478,9 +16861,9 @@ const styles = StyleSheet.create({
   pdpAmenityChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#FDF2F2',
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: '#F5C2C4',
     borderRadius: 6,
     paddingHorizontal: 10,
     paddingVertical: 6,

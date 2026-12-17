@@ -518,22 +518,40 @@ export async function loginUser(req: LoginRequest): Promise<LoginResponse> {
 
       const jwtPayload = parseJwtPayload(token);
 
+      // Helper to resolve canonical role string from Spring Security authority/role strings
+      const mapRoleString = (raw: string): UserRole | undefined => {
+        const cleaned = raw.trim().toUpperCase().replace(/^ROLE_/, '');
+        if (cleaned === 'COMPANY_FIELD_OFFICER' || cleaned === 'FIELD_OFFICER') {
+          return 'COMPANY_FIELD_OFFICER';
+        }
+        if (cleaned === 'COMPANY_REAL_ESTATE_AGENT' || cleaned === 'REAL_ESTATE_AGENT') {
+          return 'COMPANY_REAL_ESTATE_AGENT';
+        }
+        if (cleaned === 'COMPANY_COMPLIANCE_OFFICER' || cleaned === 'COMPLIANCE_OFFICER') {
+          return 'COMPANY_COMPLIANCE_OFFICER';
+        }
+        if (cleaned === 'PMS_ADMIN') return 'PMS_ADMIN';
+        if (cleaned === 'ADMIN' || cleaned === 'SUPER_ADMIN') {
+          return 'ADMIN';
+        }
+        if (cleaned === 'OWNER' || cleaned === 'PROPERTY_OWNER') return 'OWNER';
+        if (cleaned === 'STAFF' || cleaned === 'PMS_STAFF') return 'STAFF';
+        if (cleaned === 'USER' || cleaned === 'CUSTOMER') return 'CUSTOMER';
+        return undefined;
+      };
+
       // Helper to extract role from array of strings or authority objects (Spring Security authorities/roles)
-      const extractRoleFromArray = (arr: unknown): string | undefined => {
+      const extractRoleFromArray = (arr: unknown): UserRole | undefined => {
         if (!Array.isArray(arr)) return undefined;
         for (const item of arr) {
           if (typeof item === 'string') {
-            const up = item.toUpperCase();
-            if (up.includes('ADMIN')) return 'ADMIN';
-            if (up.includes('OWNER')) return 'OWNER';
-            if (up.includes('STAFF')) return 'STAFF';
+            const mapped = mapRoleString(item);
+            if (mapped) return mapped;
           } else if (item && typeof item === 'object') {
             const auth = (item as any).authority || (item as any).role || (item as any).name;
             if (typeof auth === 'string') {
-              const up = auth.toUpperCase();
-              if (up.includes('ADMIN')) return 'ADMIN';
-              if (up.includes('OWNER')) return 'OWNER';
-              if (up.includes('STAFF')) return 'STAFF';
+              const mapped = mapRoleString(auth);
+              if (mapped) return mapped;
             }
           }
         }
@@ -563,15 +581,9 @@ export async function loginUser(req: LoginRequest): Promise<LoginResponse> {
         jwtPayload?.accountType;
 
       let role: UserRole = 'CUSTOMER';
-      const upperCandidate = candidateRole ? candidateRole.toString().toUpperCase() : '';
-      if (upperCandidate.includes('ADMIN') || upperCandidate.includes('PMS_ADMIN')) {
-        role = 'ADMIN';
-      } else if (upperCandidate.includes('OWNER')) {
-        role = 'OWNER';
-      } else if (upperCandidate.includes('STAFF')) {
-        role = 'STAFF';
-      } else if (candidateRole) {
-        role = 'CUSTOMER';
+      const mappedCandidate = candidateRole ? mapRoleString(candidateRole.toString()) : undefined;
+      if (mappedCandidate) {
+        role = mappedCandidate;
       } else if (authEndpoint === 'login' || (req.expectedRole === 'ADMIN' && authEndpoint !== 'user-login')) {
         role = 'ADMIN';
       } else if (authEndpoint === 'pms-users/login' || (req.expectedRole === 'STAFF' && authEndpoint !== 'user-login')) {
@@ -597,11 +609,26 @@ export async function loginUser(req: LoginRequest): Promise<LoginResponse> {
       }
 
       validateOwnerRole(role, req.expectedRole === 'OWNER', 'login');
-      if (req.expectedRole === 'ADMIN' && role !== 'ADMIN') {
+      const isStaffCompatible =
+        role === 'STAFF' ||
+        role === 'PMS_ADMIN' ||
+        role === 'COMPANY_FIELD_OFFICER' ||
+        role === 'COMPANY_REAL_ESTATE_AGENT' ||
+        role === 'COMPANY_COMPLIANCE_OFFICER';
+      if (req.expectedRole === 'ADMIN' && role !== 'ADMIN' && role !== 'PMS_ADMIN') {
         throw new ApiError('client', 'This account does not have administrator access.', 403);
       }
-      if (req.expectedRole === 'STAFF' && role !== 'STAFF') {
+      if (req.expectedRole === 'STAFF' && !isStaffCompatible) {
         throw new ApiError('client', 'This account does not have staff access.', 403);
+      }
+      if (
+        (req.expectedRole === 'COMPANY_FIELD_OFFICER' ||
+          req.expectedRole === 'COMPANY_REAL_ESTATE_AGENT' ||
+          req.expectedRole === 'COMPANY_COMPLIANCE_OFFICER') &&
+        role !== req.expectedRole &&
+        role !== 'ADMIN'
+      ) {
+        throw new ApiError('client', 'This account does not have the required company role.', 403);
       }
       if ((req.expectedRole === 'ADMIN' || req.expectedRole === 'STAFF') && !token) {
         throw new ApiError('parse', 'The server did not return an authentication token.');
@@ -624,6 +651,12 @@ export async function loginUser(req: LoginRequest): Promise<LoginResponse> {
           ? userEmail.split('@')[0]
           : role === 'OWNER'
           ? 'Property Owner'
+          : role === 'COMPANY_FIELD_OFFICER'
+          ? 'Field Officer'
+          : role === 'COMPANY_REAL_ESTATE_AGENT'
+          ? 'Real Estate Agent'
+          : role === 'COMPANY_COMPLIANCE_OFFICER'
+          ? 'Compliance Officer'
           : role === 'STAFF'
           ? 'Staff Member'
           : 'Customer';

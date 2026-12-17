@@ -1,7 +1,9 @@
 import { apiGet } from './client';
+import { sessionStore } from './auth';
 import { ApiError } from './errors';
 import { getPmsAdminRecords } from './pmsAdmin';
 import { publicCache } from '../utils/cache';
+import { normalizeUserRole } from '../utils/pmsAccess';
 
 export type DashboardRecords = Record<string, unknown>[];
 
@@ -62,6 +64,10 @@ async function capture<T>(
   try {
     assign(await request());
   } catch (error) {
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      onProgress?.({ ...data, errors: [...data.errors] });
+      return;
+    }
     data.errors.push(`${label}: ${error instanceof Error ? error.message : 'Unable to load this section.'}`);
   }
   onProgress?.({ ...data, errors: [...data.errors] });
@@ -126,7 +132,9 @@ export async function getStaffDashboardData(
   onProgress?: (data: DashboardData) => void,
   force = false,
 ): Promise<DashboardData> {
-  const cacheKey = 'staff_dashboard_data';
+  const user = sessionStore.getUser();
+  const role = normalizeUserRole(user);
+  const cacheKey = `staff_dashboard_data_${role || 'STAFF'}`;
   if (!force) {
     const cached = publicCache.get<DashboardData>(cacheKey);
     if (cached?.data) {
@@ -136,31 +144,112 @@ export async function getStaffDashboardData(
   }
 
   const data = createEmptyDashboardData();
-  await Promise.all([
-    capture(
-      'Assigned follow-ups',
-      getStaffFollowups,
-      value => {
-        data.followups = value;
-        data.leads = value;
-      },
-      data,
-      onProgress,
-    ),
-    capture(
-      'Property visits',
-      getStaffVisits,
-      value => { data.visits = value; },
-      data,
-      onProgress,
-    ),
-  ]);
+  const isAgent = role === 'COMPANY_REAL_ESTATE_AGENT';
+  const isCompliance = role === 'COMPANY_COMPLIANCE_OFFICER';
+  const canLoadFollowups = !isAgent && !isCompliance;
+  const canLoadVisits =
+    role === 'ADMIN' ||
+    role === 'PMS_ADMIN' ||
+    role === 'STAFF' ||
+    isCompliance;
+
+  const tasks: Promise<void>[] = [];
+
+  if (canLoadFollowups) {
+    tasks.push(
+      capture(
+        'Assigned follow-ups',
+        getStaffFollowups,
+        value => {
+          data.followups = value;
+          data.leads = value;
+        },
+        data,
+        onProgress,
+      ),
+    );
+  }
+
+  if (canLoadVisits) {
+    tasks.push(
+      capture(
+        'Property visits',
+        getStaffVisits,
+        value => { data.visits = value; },
+        data,
+        onProgress,
+      ),
+    );
+  }
+
+  if (isAgent) {
+    tasks.push(
+      capture(
+        'Rental properties',
+        () => getPmsAdminRecords('rent', { role }),
+        value => { data.rentalProperties = value; },
+        data,
+        onProgress,
+      ),
+      capture(
+        'Lease properties',
+        () => getPmsAdminRecords('lease', { role }),
+        value => { data.leaseProperties = value; },
+        data,
+        onProgress,
+      ),
+      capture(
+        'Enquiries',
+        () => getPmsAdminRecords('enquiries', { role }),
+        value => { data.enquiries = value; },
+        data,
+        onProgress,
+      ),
+    );
+  }
+
+  await Promise.all(tasks);
   publicCache.set(cacheKey, data, 60 * 1000);
   return data;
 }
 
+async function fetchAdminAllFollowups(currentUserId?: string | number): Promise<DashboardRecords> {
+  const all = readList(
+    await apiGet<unknown>('/property-interests/admin/all'),
+    'assigned follow-ups',
+  );
+  if (currentUserId !== undefined && currentUserId !== null && currentUserId !== '') {
+    const mine = all.filter(
+      item =>
+        item.assignedStaffId !== undefined &&
+        item.assignedStaffId !== null &&
+        String(item.assignedStaffId) === String(currentUserId),
+    );
+    if (mine.length > 0) return mine;
+  }
+  return all;
+}
+
 export async function getStaffFollowups(): Promise<DashboardRecords> {
-  return readList(await apiGet<unknown>('/property-interests/my-followups'), 'assigned follow-ups');
+  const user = sessionStore.getUser();
+  const role = normalizeUserRole(user);
+  const canUseMyFollowups = role === 'STAFF' || role === 'PMS_ADMIN';
+
+  if (!canUseMyFollowups) {
+    return fetchAdminAllFollowups(user?.id);
+  }
+
+  try {
+    return readList(
+      await apiGet<unknown>('/property-interests/my-followups'),
+      'assigned follow-ups',
+    );
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      return fetchAdminAllFollowups(user?.id);
+    }
+    throw error;
+  }
 }
 
 export async function getStaffVisits(): Promise<DashboardRecords> {

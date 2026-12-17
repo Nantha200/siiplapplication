@@ -95,6 +95,17 @@ export function toApiError(error: unknown): ApiError {
     if (e.response) {
       const status = e.response.status;
       const msg = serverMessage(e.response.data);
+      if (status === 403) {
+        const isGenericForbidden =
+          !msg ||
+          /^(forbidden|access\s+is\s+denied|access\s+denied|insufficient\s+permissions?)$/i.test(msg.trim());
+        return new ApiError(
+          'client',
+          isGenericForbidden ? 'You do not have permission for this action.' : msg,
+          status,
+          e.response,
+        );
+      }
       if (status >= 500) return new ApiError('server', msg ?? FRIENDLY.server, status, e.response);
       return new ApiError('client', msg ?? FRIENDLY.client, status, e.response);
     }

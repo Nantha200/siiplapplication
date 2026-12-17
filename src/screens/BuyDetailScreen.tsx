@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   Modal,
   Pressable,
   ScrollView,
@@ -8,6 +9,11 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import {
+  endPropertyViewActivity,
+  heartbeatPropertyViewActivity,
+  startPropertyViewActivity,
+} from '../api/customerActivity';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -37,6 +43,7 @@ export function BuyDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const [activeMedia, setActiveMedia] = useState<PropertyMediaItem | null>(null);
+  const propertyViewSessionRef = useRef<number | string | null>(null);
 
   const loadData = async () => {
     try {
@@ -58,6 +65,59 @@ export function BuyDetailScreen() {
   useEffect(() => {
     loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  useEffect(() => {
+    if (id == null) return;
+
+    let active = true;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+
+    const startTracking = async () => {
+      try {
+        const sessionId = await startPropertyViewActivity({
+          propertyId: id,
+          propertyType: 'BUY',
+          source: 'PROPERTY_DETAILS',
+        });
+        if (!active) {
+          await endPropertyViewActivity(sessionId);
+          return;
+        }
+        propertyViewSessionRef.current = sessionId;
+      } catch {
+        // Activity tracking must not block property details.
+      }
+    };
+
+    void startTracking();
+    heartbeat = setInterval(() => {
+      const sessionId = propertyViewSessionRef.current;
+      if (AppState.currentState === 'active' && sessionId != null) {
+        void heartbeatPropertyViewActivity(sessionId).catch(() => {});
+      }
+    }, 30000);
+
+    const subscription = AppState.addEventListener('change', state => {
+      const sessionId = propertyViewSessionRef.current;
+      if (state !== 'active' && sessionId != null) {
+        void endPropertyViewActivity(sessionId).catch(() => {});
+        propertyViewSessionRef.current = null;
+      } else if (state === 'active' && propertyViewSessionRef.current == null) {
+        void startTracking();
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.remove();
+      if (heartbeat) clearInterval(heartbeat);
+      const sessionId = propertyViewSessionRef.current;
+      if (sessionId != null) {
+        void endPropertyViewActivity(sessionId).catch(() => {});
+        propertyViewSessionRef.current = null;
+      }
+    };
   }, [id]);
 
   useEffect(() => {

@@ -1,58 +1,65 @@
 /**
- * SIIPL Design System Colors
- * Modern Real Estate Palette featuring vibrant primary, clean neutrals, and accessible semantic accents.
+ * InfoNest Design System Colors
+ * Derived directly from src/assets/logo.png:
+ *  - Primary Deep Navy: #17365D
+ *  - Brand Teal-Mint Accent: #940106 / #940106
  */
 export const colors = {
-  // Primary Brand Tokens (Maroon Red #730000)
-  primary: '#730000',
-  primaryDark: '#560000',
-  primaryLight: '#FDF2F2',
-  primaryDeep: '#3F0000',
+  // Primary Brand Tokens (InfoNest Navy #17365D)
+  primary: '#17365D',
+  primaryDark: '#0F2440',
+  primaryLight: '#EEF4FA',
+  primaryDeep: '#0A192F',
 
-  // Luxury Architectural Neutral Palette
-  cream: '#FAF4F4',
-  creamDark: '#F3DCDC',
-  creamLight: '#FCF8F8',
-  darkCard: '#1A1D20',
+  // Secondary Brand Accent (InfoNest Teal #940106 / #940106)
+  accent: '#940106',
+  accentDark: '#940106',
+  accentLight: '#FDF2F2',
+
+  // Architectural Neutral Palette
+  cream: '#F4F7FB',
+  creamDark: '#DCE5F0',
+  creamLight: '#F8FAFC',
+  darkCard: '#17365D',
   darkCardText: '#FFFFFF',
-  sageTint: '#E8F3EE',
-  sageTintDark: '#2E614D',
+  sageTint: '#FDF2F2',
+  sageTintDark: '#940106',
 
   // Surfaces & Backgrounds
   white: '#FFFFFF',
-  pageBg: '#FFFDFB',
-  softBg: '#FDF2F2',
+  pageBg: '#F8FAFC',
+  softBg: '#EEF4FA',
   cardBg: '#FFFFFF',
-  border: '#F0DADA',
-  line: '#EAD1D1',
+  border: '#E2E8F0',
+  line: '#CBD5E1',
 
   // Typography & Text
-  ink: '#1A1D20',
-  body: '#4A4E54',
-  muted: '#868E96',
+  ink: '#0F172A',
+  body: '#334155',
+  muted: '#64748B',
 
   // Semantic & Feedback Tokens
-  success: '#2B8A3E',
-  successBg: '#EBFBEE',
-  warning: '#F59F00',
-  warningBg: '#FFF9DB',
-  error: '#E03131',
-  errorBg: '#FFF5F5',
-  info: '#1C7ED6',
-  infoBg: '#E7F5FF',
+  success: '#940106',
+  successBg: '#FDF2F2',
+  warning: '#D97706',
+  warningBg: '#FFFBEB',
+  error: '#DC2626',
+  errorBg: '#FEF2F2',
+  info: '#1D4ED8',
+  infoBg: '#EFF6FF',
 
   // Overlays & Docks
-  overlay: 'rgba(26, 29, 32, 0.45)',
-  dockShadow: 'rgba(26, 29, 32, 0.08)',
+  overlay: 'rgba(15, 23, 42, 0.5)',
+  dockShadow: 'rgba(23, 54, 93, 0.12)',
 
   // Backward-compatibility aliases
-  gold: '#730000',
-  goldLight: '#A83232',
-  goldSoft: '#E6B8B8',
-  beige: '#FFFDFB',
-  beigeDeep: '#F0DADA',
-  sage: '#2B8A3E',
-  sageDeep: '#237032',
+  gold: '#940106',
+  goldLight: '#940106',
+  goldSoft: '#FDF2F2',
+  beige: '#F8FAFC',
+  beigeDeep: '#DCE5F0',
+  sage: '#940106',
+  sageDeep: '#940106',
 };
 
 export function applyThemeTokens(theme: {
@@ -74,7 +81,6 @@ export function applyThemeTokens(theme: {
   colors.pageBg = theme.pageBg;
   colors.softBg = theme.primaryLight;
   colors.border = theme.border;
-  colors.gold = theme.primary;
 }
 
 export type ColorKey = keyof typeof colors;

@@ -80,11 +80,11 @@ function detectAlertVariant(
   if (hasDestructive || /delete|remove|destroy|cannot be undone|erase|terminate|discard/i.test(fullText)) {
     return 'destructive';
   }
+  if (/failed|error|unable|cannot|must be|warning|overdue|caution|required|invalid|denied|blocked/i.test(fullText)) {
+    return 'warning';
+  }
   if (/success|saved|downloaded|verified|cleared|approved|completed|done|invoice generated/i.test(fullText)) {
     return 'success';
-  }
-  if (/failed|error|unable|warning|overdue|caution|required|invalid|denied|blocked/i.test(fullText)) {
-    return 'warning';
   }
   return 'info';
 }
@@ -258,10 +258,10 @@ export function GlobalAlertModal({ useOverlay = false }: GlobalAlertModalProps =
       case 'success':
         return {
           iconName: (currentAlert.icon || 'check') as IconName,
-          badgeBg: '#DCFCE7',
-          badgeBorder: '#86EFAC',
-          iconColor: '#16A34A',
-          actionBtnBg: '#16A34A',
+          badgeBg: '#FDF2F2',
+          badgeBorder: '#F5C2C4',
+          iconColor: '#940106',
+          actionBtnBg: '#940106',
           actionBtnText: '#FFFFFF',
         };
       case 'warning':
@@ -277,10 +277,10 @@ export function GlobalAlertModal({ useOverlay = false }: GlobalAlertModalProps =
       default:
         return {
           iconName: (currentAlert.icon || 'bell') as IconName,
-          badgeBg: '#FDF2F2',
-          badgeBorder: '#F0DADA',
-          iconColor: '#730000',
-          actionBtnBg: '#730000',
+          badgeBg: '#EEF4FA',
+          badgeBorder: '#DCE5F0',
+          iconColor: '#17365D',
+          actionBtnBg: '#17365D',
           actionBtnText: '#FFFFFF',
         };
     }
@@ -447,7 +447,7 @@ const styles = StyleSheet.create({
     paddingBottom: 22,
     alignItems: 'center',
     borderWidth: 1.5,
-    borderColor: '#F0DADA',
+    borderColor: '#DCE5F0',
     shadowColor: '#1A1D20',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.22,

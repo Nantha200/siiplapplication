@@ -137,7 +137,7 @@ export function SiteVisitScreen() {
           <AppText variant="h2" color={colors.primary} align="center">
             Submitted Successfully!
           </AppText>
-          <AppText variant="label" color="#166534" align="center" style={{ marginTop: 4, fontWeight: '700' }}>
+          <AppText variant="label" color="#940106" align="center" style={{ marginTop: 4, fontWeight: '700' }}>
             Site Visit Request Submitted Successfully!
           </AppText>
           <AppText color={colors.body} align="center" style={styles.successSub}>
@@ -189,7 +189,7 @@ export function SiteVisitScreen() {
           Book a Free Site Visit
         </AppText>
         <AppText variant="body" color={colors.muted} style={styles.headerSubtitle}>
-          Experience build quality in person and inspect properties accompanied by a certified SIIPL field engineer.
+          Experience build quality in person and inspect properties accompanied by a certified InfoNest field engineer.
         </AppText>
       </View>
 

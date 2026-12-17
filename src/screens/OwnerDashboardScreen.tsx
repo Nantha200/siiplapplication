@@ -60,7 +60,7 @@ export function OwnerDashboardScreen() {
     openUrl(
       whatsappUrl(
         '+918660743112',
-        'Hello Santhosh Infinity Infra, I am a property owner and need assistance with my listing.'
+        'Hello InfoNest, I am a property owner and need assistance with my listing.'
       )
     );
   };
@@ -115,7 +115,7 @@ export function OwnerDashboardScreen() {
         <View style={styles.statusPillRow}>
           <View style={styles.statusPill}>
             <Icon name="check" size={14} color={colors.success} />
-            <AppText variant="caption" color="#166534" style={styles.statusPillText}>
+            <AppText variant="caption" color="#940106" style={styles.statusPillText}>
               {session?.user?.isOwnerVerified !== false ? 'Verified Property Owner' : 'Verification In Review'}
             </AppText>
           </View>
@@ -148,10 +148,10 @@ export function OwnerDashboardScreen() {
           </Pressable>
 
           <Pressable
-            style={[styles.statCard, { borderLeftColor: '#059669' }]}
+            style={[styles.statCard, { borderLeftColor: '#940106' }]}
             onPress={() => nav.navigate('RentalSubmit')}>
-            <View style={[styles.statIconWrap, { backgroundColor: '#ECFDF5' }]}>
-              <Icon name="plusCircle" size={20} color="#059669" />
+            <View style={[styles.statIconWrap, { backgroundColor: '#FDF2F2' }]}>
+              <Icon name="plusCircle" size={20} color="#940106" />
             </View>
             <AppText variant="h2" color={colors.ink} style={styles.statNumber}>
               Post
@@ -214,10 +214,10 @@ export function OwnerDashboardScreen() {
           style={styles.actionCard}
           onPress={() => nav.navigate('SellProperty')}>
           <View style={styles.cardHeaderRow}>
-            <View style={[styles.actionIconCircle, { backgroundColor: '#F0FDF4' }]}>
-              <Icon name="building" size={24} color="#15803D" />
+            <View style={[styles.actionIconCircle, { backgroundColor: '#FDF2F2' }]}>
+              <Icon name="building" size={24} color="#940106" />
             </View>
-            <View style={[styles.actionBadge, { backgroundColor: '#15803D' }]}>
+            <View style={[styles.actionBadge, { backgroundColor: '#940106' }]}>
               <AppText variant="caption" color={colors.white} style={styles.actionBadgeText}>
                 OUTRIGHT SALE
               </AppText>
@@ -265,7 +265,7 @@ export function OwnerDashboardScreen() {
             </View>
             <View style={styles.supportHeaderText}>
               <AppText variant="label" color={colors.ink}>
-                SIIPL Owner Relationship Desk
+                InfoNest Owner Relationship Desk
               </AppText>
               <AppText variant="caption" color={colors.muted}>
                 Dedicated property manager for valuation & tenant coordination
@@ -288,8 +288,8 @@ export function OwnerDashboardScreen() {
               style={[styles.supportDirectBtn, styles.supportWhatsAppBtn]}
               onPress={handleWhatsAppSupport}
               accessibilityRole="button">
-              <Icon name="whatsapp" size={16} color="#059669" />
-              <AppText variant="caption" color="#059669" style={styles.supportBtnLabel}>
+              <Icon name="whatsapp" size={16} color="#940106" />
+              <AppText variant="caption" color="#940106" style={styles.supportBtnLabel}>
                 WhatsApp Desk
               </AppText>
             </Pressable>
@@ -445,12 +445,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
     borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: '#F5C2C4',
   },
   statusPillText: {
     fontWeight: '700',
@@ -637,7 +637,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   supportWhatsAppBtn: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#FDF2F2',
   },
   supportBtnLabel: {
     fontWeight: '700',

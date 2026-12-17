@@ -269,123 +269,112 @@ function VisitCard({
   const email = stringValue(recordValue(record, 'email', 'customerEmail') ??
     nestedValue(record, 'customer', 'email'));
   const notes = stringValue(recordValue(record, 'visitNotes', 'notes'));
+  const propType = visitPropertyType(record) || 'VISIT';
+
   return (
     <Card style={styles.visitCard}>
+      {/* Top Booking Header */}
       <View style={styles.visitCardHeading}>
         <View style={styles.bookingReference}>
-          <AppText variant="label" color={visitPalette.text}>#{visitReference(record)}</AppText>
+          <AppText variant="label" color={visitPalette.text} style={{ fontWeight: '700' }}>
+            #{visitReference(record)}
+          </AppText>
           <AppText variant="caption" color={colors.muted}>
             {displayVisitDate(stringValue(recordValue(record, 'createdAt')))}
           </AppText>
         </View>
         <View style={styles.visitCardBadges}>
           <View style={styles.propertyTypeBadge}>
-            <AppText variant="caption" color="#13855B">{visitPropertyType(record) || 'VISIT'}</AppText>
+            <AppText variant="caption" color="#13855B" style={{ fontWeight: '700', fontSize: 11 }}>
+              {propType}
+            </AppText>
           </View>
           <VisitStatus status={visitStatus(record)} />
         </View>
       </View>
 
-      <View style={styles.visitCardContent}>
-        <View style={styles.visitCardColumn}>
-          <AppText variant="caption" color={colors.muted} style={styles.columnHeader}>PROPERTY</AppText>
-          <AppText variant="label" color={visitPalette.text} numberOfLines={2}>
-            {getPropertyTitle(record)}
-          </AppText>
-          <AppText variant="caption" color={colors.muted} numberOfLines={2}>
-            ID: {getPropertyId(record)}{getLocation(record) !== 'Location unavailable' ? ` · ${getLocation(record)}` : ''}
+      {/* Property & Customer Details */}
+      <View style={styles.visitMainInfo}>
+        <AppText variant="h3" color={colors.ink} numberOfLines={2} style={{ fontSize: 16 }}>
+          {getPropertyTitle(record)}
+        </AppText>
+        <View style={styles.visitInfoLine}>
+          <Icon name="mapPin" size={13} color={colors.muted} />
+          <AppText variant="caption" color={colors.muted} numberOfLines={1} style={{ flex: 1 }}>
+            ID {getPropertyId(record)}
+            {getLocation(record) !== 'Location unavailable' ? ` · ${getLocation(record)}` : ''}
           </AppText>
         </View>
-        <View style={styles.visitCardColumn}>
-          <AppText variant="caption" color={colors.muted} style={styles.columnHeader}>CUSTOMER</AppText>
-          <AppText variant="label" color={visitPalette.text} numberOfLines={1}>{getCustomerName(record)}</AppText>
+
+        <View style={styles.visitCustomerChip}>
+          <Icon name="user" size={14} color={visitPalette.navy} />
+          <AppText variant="label" color={colors.ink} numberOfLines={1} style={{ flexShrink: 1 }}>
+            {getCustomerName(record)}
+          </AppText>
           {phone ? (
-            <AppText variant="caption" color={colors.muted} numberOfLines={1}>{phone}</AppText>
-          ) : null}
-          {email ? (
-            <AppText variant="caption" color={colors.muted} numberOfLines={2} ellipsizeMode="middle">{email}</AppText>
+            <AppText variant="caption" color={colors.muted} numberOfLines={1}>
+              · {phone}
+            </AppText>
           ) : null}
         </View>
+        {email ? (
+          <AppText variant="caption" color={colors.muted} numberOfLines={1} ellipsizeMode="middle">
+            {email}
+          </AppText>
+        ) : null}
       </View>
 
-      <View style={styles.visitSchedule}>
-        <View style={styles.scheduleLabelRow}>
-          <Icon name="calendar" size={13} color="#E87500" />
-          <AppText variant="caption" color="#E87500" style={styles.scheduleBadgeText}>
-            PREFERRED SCHEDULE
-          </AppText>
+      {/* Schedule Box */}
+      <View style={styles.visitScheduleBox}>
+        <View style={styles.scheduleSlotRow}>
+          <View style={[styles.scheduleAccentBar, { backgroundColor: '#E87500' }]} />
+          <View style={{ flex: 1 }}>
+            <AppText variant="caption" color="#B45309" style={styles.scheduleBadgeText}>
+              REQUESTED SLOT
+            </AppText>
+            <AppText variant="label" color={visitPalette.text}>
+              {displayVisitDate(requestedDate(record))} · {requestedTime(record) || 'Time unavailable'}
+            </AppText>
+          </View>
         </View>
-        <AppText variant="label" color={visitPalette.text}>
-          {displayVisitDate(requestedDate(record))} · {requestedTime(record) || 'Time unavailable'}
-        </AppText>
+
         {hasConfirmedSchedule ? (
-          <>
-            <View style={[styles.scheduleLabelRow, { marginTop: 6 }]}>
-              <Icon name="calendar" size={13} color="#1769E0" />
+          <View style={[styles.scheduleSlotRow, { marginTop: 8, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E2E8F0' }]}>
+            <View style={[styles.scheduleAccentBar, { backgroundColor: '#1769E0' }]} />
+            <View style={{ flex: 1 }}>
               <AppText variant="caption" color="#1769E0" style={styles.scheduleBadgeText}>
-                CONFIRMED SCHEDULE
+                CONFIRMED SLOT
+              </AppText>
+              <AppText variant="label" color={visitPalette.text}>
+                {displayVisitDate(confirmedDate(record))} · {confirmedTime(record) || 'Time unavailable'}
               </AppText>
             </View>
-            <AppText variant="label" color={visitPalette.text}>
-              {displayVisitDate(confirmedDate(record))} · {confirmedTime(record) || 'Time unavailable'}
-            </AppText>
-          </>
+          </View>
         ) : null}
+
         {notes ? (
           <View style={styles.notesRow}>
             <Icon name="fileText" size={13} color={colors.muted} />
-            <AppText variant="caption" color={colors.body} numberOfLines={3} style={styles.notesText}>
+            <AppText variant="caption" color={colors.body} numberOfLines={2} style={styles.notesText}>
               {notes}
             </AppText>
           </View>
         ) : null}
       </View>
 
+      {/* Action Footer */}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`View visit ${String(visitId(record) ?? '')}`}
         onPress={onPress}
         style={styles.viewButton}>
-        <Icon name="eye" size={16} color={visitPalette.navy} />
-        <AppText variant="caption" color={visitPalette.navy} style={styles.viewButtonText}>View details &amp; actions</AppText>
-        <Icon name="chevronRight" size={16} color={visitPalette.navy} />
+        <Icon name="eye" size={15} color="#FFFFFF" />
+        <AppText variant="caption" color="#FFFFFF" style={styles.viewButtonText}>
+          View Details &amp; Actions
+        </AppText>
+        <Icon name="chevronRight" size={15} color="#FFFFFF" />
       </Pressable>
     </Card>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  color = visitPalette.text,
-  onPress,
-  selected = false,
-  width = '31.5%',
-}: {
-  label: string;
-  value: number | null;
-  color?: string;
-  onPress?: () => void;
-  selected?: boolean;
-  width?: `${number}%` | number;
-}) {
-  const content = (
-    <Card style={[styles.metricCard, { borderTopColor: color }, selected && styles.metricCardSelected]}>
-      <AppText variant="caption" color={color} numberOfLines={1} style={styles.metricLabel}>{label}</AppText>
-      <AppText variant="h2" color={color} style={styles.metricValue}>{value === null ? '—' : String(value)}</AppText>
-    </Card>
-  );
-  if (!onPress) return <View style={{ width }}>{content}</View>;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Filter visits: ${label}`}
-      accessibilityHint="Filters the visit list by this status"
-      accessibilityState={{ selected }}
-      style={{ width }}
-      onPress={onPress}>
-      {content}
-    </Pressable>
   );
 }
 
@@ -404,12 +393,20 @@ export function VisitManagementScreen({
   const route = useRoute<any>();
   const routeParams = route?.params;
 
-  const effectiveInitialSearch = propInitialSearch ?? routeParams?.search ?? routeParams?.customerName ?? (routeParams?.bookingId ? String(routeParams?.bookingId) : '');
+  const effectiveInitialSearch =
+    propInitialSearch ??
+    routeParams?.search ??
+    routeParams?.customerName ??
+    routeParams?.customerPhone ??
+    routeParams?.customerEmail ??
+    (routeParams?.propertyId !== undefined ? String(routeParams.propertyId) : undefined) ??
+    (routeParams?.bookingId ? String(routeParams?.bookingId) : '');
   const effectiveInitialVisitId = propInitialVisitId ?? routeParams?.visitId ?? routeParams?.bookingId;
 
   const insets = useSafeAreaInsets();
   const sessionRole = sessionStore.getUser()?.role;
-  const role = requestedRole ?? (sessionRole === 'STAFF' ? 'STAFF' : 'ADMIN');
+  const isAdminOrPmsAdmin = sessionRole === 'ADMIN' || sessionRole === 'PMS_ADMIN';
+  const role = requestedRole ?? (isAdminOrPmsAdmin ? 'ADMIN' : 'STAFF');
   const allowed = hasPmsRole(sessionRole, role);
   const staffId = sessionStore.getUser()?.id;
   const [page, setPage] = useState(0);
@@ -425,6 +422,7 @@ export function VisitManagementScreen({
   const [selected, setSelected] = useState<PropertyVisitRecord | null>(null);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const dismissedInitialVisitIdRef = useRef<string | null>(null);
   const refreshSelectedRef = useRef<((record: PropertyVisitRecord) => Promise<void>) | null>(null);
   const [action, setAction] = useState<VisitAction | null>(null);
   const [actionDate, setActionDate] = useState('');
@@ -435,11 +433,21 @@ export function VisitManagementScreen({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [schedulePropertyId, setSchedulePropertyId] = useState('');
-  const [schedulePropertyType, setSchedulePropertyType] = useState<PropertyVisitType>('RENT');
+  const [schedulePropertyId, setSchedulePropertyId] = useState(
+    routeParams?.propertyId !== undefined && routeParams?.propertyId !== null
+      ? String(routeParams.propertyId)
+      : '',
+  );
+  const [schedulePropertyType, setSchedulePropertyType] = useState<PropertyVisitType>(
+    String(routeParams?.propertyType ?? '').trim().toUpperCase() === 'LEASE' ? 'LEASE' : 'RENT',
+  );
   const [scheduleDate, setScheduleDate] = useState(todayKey());
   const [scheduleTime, setScheduleTime] = useState(VISIT_TIMES[1]);
-  const [scheduleNotes, setScheduleNotes] = useState('');
+  const [scheduleNotes, setScheduleNotes] = useState(
+    [routeParams?.customerName, routeParams?.customerPhone, routeParams?.customerEmail]
+      .filter(Boolean)
+      .join(' · '),
+  );
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [approvalBusy, setApprovalBusy] = useState(false);
@@ -461,6 +469,13 @@ export function VisitManagementScreen({
     reload();
     reloadVisitCounts();
   };
+  const dismissVisitDetails = () => {
+    if (effectiveInitialVisitId !== undefined && effectiveInitialVisitId !== null) {
+      dismissedInitialVisitIdRef.current = String(effectiveInitialVisitId);
+    }
+    setSelected(null);
+    setDetailError(null);
+  };
   const clearFilters = () => {
     setSearch('');
     setStatusFilter('ALL');
@@ -480,10 +495,41 @@ export function VisitManagementScreen({
   }, [effectiveInitialSearch]);
 
   useEffect(() => {
-    if (effectiveInitialVisitId && !selected) {
+    if (routeParams?.propertyId !== undefined && routeParams?.propertyId !== null) {
+      setSchedulePropertyId(String(routeParams.propertyId));
+    }
+    const incomingType = String(routeParams?.propertyType ?? '').trim().toUpperCase();
+    if (incomingType === 'RENT' || incomingType === 'LEASE') {
+      setSchedulePropertyType(incomingType);
+    }
+    const customerSummary = [
+      routeParams?.customerName,
+      routeParams?.customerPhone,
+      routeParams?.customerEmail,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    if (customerSummary) {
+      setScheduleNotes(customerSummary);
+    }
+  }, [
+    routeParams?.propertyId,
+    routeParams?.propertyType,
+    routeParams?.customerName,
+    routeParams?.customerPhone,
+    routeParams?.customerEmail,
+  ]);
+
+  useEffect(() => {
+    const initialVisitId = String(effectiveInitialVisitId ?? '');
+    if (
+      effectiveInitialVisitId &&
+      !selected &&
+      dismissedInitialVisitIdRef.current !== initialVisitId
+    ) {
       getPropertyVisitDetail(effectiveInitialVisitId)
         .then(detail => {
-          if (detail) {
+          if (detail && dismissedInitialVisitIdRef.current !== initialVisitId) {
             setSelected(detail);
           }
         })
@@ -515,7 +561,13 @@ export function VisitManagementScreen({
   }, [data, role, staffId]);
 
   useEffect(() => {
-    if (effectiveInitialVisitId && authorizedRecords.length > 0 && !selected) {
+    const initialVisitId = String(effectiveInitialVisitId ?? '');
+    if (
+      effectiveInitialVisitId &&
+      authorizedRecords.length > 0 &&
+      !selected &&
+      dismissedInitialVisitIdRef.current !== initialVisitId
+    ) {
       const match = authorizedRecords.find(
         record => String(visitId(record) ?? '') === String(effectiveInitialVisitId) ||
           String(record.id ?? '') === String(effectiveInitialVisitId) ||
@@ -829,9 +881,8 @@ export function VisitManagementScreen({
     };
 
     // Dismiss the visit details modal first so the screen transitions cleanly
-    setSelected(null);
+    dismissVisitDetails();
     setAction(null);
-    setDetailError(null);
 
     if (onInviteTenant) {
       onInviteTenant(fullPrefill);
@@ -1006,7 +1057,7 @@ export function VisitManagementScreen({
             onPress={approveTenancyApplication}
           />
         ) : null}
-        {role === 'ADMIN' && visitStatus(selected) !== 'CANCELLED' && (onInviteTenant || navigation) ? (
+        {role === 'ADMIN' && isAdminOrPmsAdmin && visitStatus(selected) !== 'CANCELLED' && (onInviteTenant || navigation) ? (
           <Button
             label="Invite Tenant"
             variant="outline"
@@ -1031,21 +1082,19 @@ export function VisitManagementScreen({
   if (error && !data) return <Screen><ErrorView error={error} onRetry={reload} /></Screen>;
 
   return (
-    <Screen
-      contentContainerStyle={[
-        styles.screenContent,
-        { paddingTop: Math.max(insets.top, 12) },
-      ]}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={reloadAll} tintColor={visitPalette.blue} />}>
-      <View style={styles.pageHeading}>
-        <View style={styles.titleRow}>
-          <View style={styles.titleIcon}><Icon name="calendar" size={20} color={colors.white} /></View>
-          <View style={styles.titleCopy}>
+    <View style={{ flex: 1, backgroundColor: '#F5F7FB' }}>
+      {/* Modern iOS/Android Hero Header */}
+      <View style={[styles.heroHeader, { paddingTop: Math.max(insets.top + 8, 20) }]}>
+        <View style={styles.heroTopRow}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <AppText variant="caption" color={colors.muted} style={styles.heroEyebrow}>
+              VISITS &amp; SCHEDULE
+            </AppText>
             <View style={styles.titleTextRow}>
-              <AppText variant="h2" color={visitPalette.navy} style={styles.titleText}>
+              <AppText variant="h2" color={colors.ink} style={styles.titleText}>
                 {role === 'ADMIN' ? 'Property Visits' : 'My Visit Schedule'}
               </AppText>
-              {role === 'ADMIN' ? (
+              {totalCount !== null ? (
                 <View style={styles.totalBadge}>
                   <AppText variant="caption" color={visitPalette.navy} style={styles.totalBadgeText}>
                     {totalCount}
@@ -1053,103 +1102,185 @@ export function VisitManagementScreen({
                 </View>
               ) : null}
             </View>
-            <AppText variant="caption" color={colors.muted} numberOfLines={1}>
-              {role === 'ADMIN'
-                ? 'Manage bookings, confirm, reschedule & complete visits.'
-                : 'Review and manage your assigned property visits.'}
-            </AppText>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Refresh property visits"
-            onPress={reloadAll}
-            disabled={loading}
-            style={[styles.refreshIconBtn, loading && styles.refreshButtonDisabled]}>
-            <Icon name="refresh" size={17} color={visitPalette.navy} />
-          </Pressable>
+          <View style={styles.heroIconActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Refresh property visits"
+              onPress={reloadAll}
+              disabled={loading}
+              style={[styles.heroIconBtn, loading && styles.refreshButtonDisabled]}>
+              <Icon name="refresh" size={16} color={colors.ink} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Export visits PDF"
+              onPress={exportVisitsPdf}
+              disabled={exportBusy}
+              style={[styles.heroIconBtn, exportBusy && styles.refreshButtonDisabled]}>
+              <Icon name="fileText" size={16} color={colors.ink} />
+            </Pressable>
+          </View>
         </View>
 
-        <View style={styles.actionToolbar}>
-          {role === 'ADMIN' ? (
-            <Button
-              label="Schedule Visit"
-              fullWidth={false}
-              onPress={() => setScheduleOpen(true)}
-              style={styles.toolbarBtnPrimary}
-            />
-          ) : null}
-          {role === 'ADMIN' && (onInviteTenant || navigation) ? (
-            <Button
-              label="Invite Tenant"
-              variant="secondary"
-              fullWidth={false}
-              onPress={() => {
-                if (onInviteTenant) {
-                  onInviteTenant();
-                } else if (navigation?.navigate) {
-                  navigation.navigate('AdminInvitations', { openCreate: true });
-                }
-              }}
-              style={styles.toolbarBtnSecondary}
-            />
-          ) : null}
-          <Button
-            label={exportBusy ? 'PDF…' : 'Export PDF'}
-            variant="outline"
-            fullWidth={false}
-            loading={exportBusy}
-            disabled={exportBusy}
-            onPress={exportVisitsPdf}
-            style={styles.toolbarBtnOutline}
-          />
-        </View>
-      </View>
-      <NetworkBanner />
-      {error ? <ErrorView error={error} onRetry={reload} /> : null}
-
-      <View style={styles.metricGrid}>
         {role === 'ADMIN' ? (
-          <>
-            <Metric label="Total" value={totalCount} color={visitPalette.navy} width="31.5%"
-              selected={statusFilter === 'ALL'}
-              onPress={() => { setStatusFilter('ALL'); setPage(0); }} />
-            <Metric label="Pending" value={pendingCount} color="#E87500" width="31.5%"
-              selected={statusFilter === 'REQUESTED'}
-              onPress={() => { setStatusFilter('REQUESTED'); setPage(0); }} />
-            <Metric label="Confirmed" value={confirmedCount} color="#1769E0" width="31.5%"
-              selected={statusFilter === 'CONFIRMED'}
-              onPress={() => { setStatusFilter('CONFIRMED'); setPage(0); }} />
-            <Metric label="Rescheduled" value={rescheduledCount} color="#8B45CC" width="31.5%"
-              selected={statusFilter === 'RESCHEDULED'}
-              onPress={() => { setStatusFilter('RESCHEDULED'); setPage(0); }} />
-            <Metric label="Completed" value={completedCount} color="#119652" width="31.5%"
-              selected={statusFilter === 'COMPLETED'}
-              onPress={() => { setStatusFilter('COMPLETED'); setPage(0); }} />
-            <Metric label="Cancelled" value={cancelledCount} color="#DC263B" width="31.5%"
-              selected={statusFilter === 'CANCELLED'}
-              onPress={() => { setStatusFilter('CANCELLED'); setPage(0); }} />
-          </>
-        ) : (
-          <>
-            <Metric label="Today's schedule" value={todayVisits.length} color={visitPalette.navy} width="48.5%" />
-            <Metric label="Upcoming visits" value={authorizedRecords.filter(upcoming).length} color="#1769E0" width="48.5%" />
-            <Metric label="Pending" value={pendingCount} color="#E87500" width="48.5%"
-              selected={statusFilter === 'REQUESTED'}
-              onPress={() => { setStatusFilter('REQUESTED'); setPage(0); }} />
-            <Metric label="Completed" value={completedCount} color="#119652" width="48.5%"
-              selected={statusFilter === 'COMPLETED'}
-              onPress={() => { setStatusFilter('COMPLETED'); setPage(0); }} />
-          </>
-        )}
+          <View style={styles.heroQuickActions}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setScheduleOpen(true)}
+              style={styles.heroPrimaryBtn}>
+              <Icon name="plus" size={15} color="#FFFFFF" />
+              <AppText variant="caption" color="#FFFFFF" style={{ fontWeight: '800' }}>
+                Schedule Visit
+              </AppText>
+            </Pressable>
+            {isAdminOrPmsAdmin && (onInviteTenant || navigation) ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  if (onInviteTenant) {
+                    onInviteTenant();
+                  } else if (navigation?.navigate) {
+                    navigation.navigate('AdminInvitations', { openCreate: true });
+                  }
+                }}
+                style={styles.heroGhostBtn}>
+                <Icon name="user" size={14} color={colors.ink} />
+                <AppText variant="caption" color={colors.ink} style={{ fontWeight: '700' }}>
+                  Invite Tenant
+                </AppText>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
-      {visitCounts?.errors.length ? (
-        <AppText variant="caption" color={colors.error} style={styles.countErrors}>
-          Some visit counts could not be loaded: {visitCounts.errors.join(' · ')}
-        </AppText>
-      ) : null}
 
-      <Card style={styles.filterPanel}>
-        <View style={styles.toolbarRow}>
+      <Screen
+        padded={false}
+        contentContainerStyle={[
+          styles.screenContent,
+          { paddingHorizontal: spacing.md, paddingTop: spacing.md },
+        ]}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={reloadAll} tintColor={visitPalette.blue} />}>
+        <NetworkBanner />
+        {error ? <ErrorView error={error} onRetry={reload} /> : null}
+
+        {/* Clean Search Bar */}
+        <View style={styles.searchBox}>
+          <Icon name="search" size={18} color={colors.muted} />
+          <TextInput
+            value={search}
+            onChangeText={value => { setSearch(value); setPage(0); }}
+            placeholder="Search booking ID, customer, property, phone…"
+            placeholderTextColor={colors.muted}
+            accessibilityLabel="Search visits by booking ID, customer, phone, property, or visit notes"
+            style={styles.searchInput}
+          />
+          {search ? (
+            <Pressable onPress={() => { setSearch(''); setPage(0); }} hitSlop={8}>
+              <Icon name="x" size={16} color={colors.muted} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        {/* Sleek Horizontal Status Tabs */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.statusTabsScroll}>
+          {role === 'ADMIN' ? (
+            <>
+              <Pressable
+                onPress={() => { setStatusFilter('ALL'); setPage(0); }}
+                style={[styles.statusTabPill, statusFilter === 'ALL' && styles.statusTabPillActive]}>
+                <AppText variant="caption" color={statusFilter === 'ALL' ? '#FFFFFF' : colors.ink} style={{ fontWeight: '700' }}>
+                  All ({totalCount ?? 0})
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => { setStatusFilter(statusFilter === 'REQUESTED' ? 'ALL' : 'REQUESTED'); setPage(0); }}
+                style={[styles.statusTabPill, statusFilter === 'REQUESTED' && styles.statusTabPillActive]}>
+                <AppText variant="caption" color={statusFilter === 'REQUESTED' ? '#FFFFFF' : '#E87500'} style={{ fontWeight: '700' }}>
+                  Pending ({pendingCount ?? 0})
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => { setStatusFilter(statusFilter === 'CONFIRMED' ? 'ALL' : 'CONFIRMED'); setPage(0); }}
+                style={[styles.statusTabPill, statusFilter === 'CONFIRMED' && styles.statusTabPillActive]}>
+                <AppText variant="caption" color={statusFilter === 'CONFIRMED' ? '#FFFFFF' : '#1769E0'} style={{ fontWeight: '700' }}>
+                  Confirmed ({confirmedCount ?? 0})
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => { setStatusFilter(statusFilter === 'RESCHEDULED' ? 'ALL' : 'RESCHEDULED'); setPage(0); }}
+                style={[styles.statusTabPill, statusFilter === 'RESCHEDULED' && styles.statusTabPillActive]}>
+                <AppText variant="caption" color={statusFilter === 'RESCHEDULED' ? '#FFFFFF' : '#8B45CC'} style={{ fontWeight: '700' }}>
+                  Rescheduled ({rescheduledCount ?? 0})
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => { setStatusFilter(statusFilter === 'COMPLETED' ? 'ALL' : 'COMPLETED'); setPage(0); }}
+                style={[styles.statusTabPill, statusFilter === 'COMPLETED' && styles.statusTabPillActive]}>
+                <AppText variant="caption" color={statusFilter === 'COMPLETED' ? '#FFFFFF' : '#119652'} style={{ fontWeight: '700' }}>
+                  Completed ({completedCount ?? 0})
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => { setStatusFilter(statusFilter === 'CANCELLED' ? 'ALL' : 'CANCELLED'); setPage(0); }}
+                style={[styles.statusTabPill, statusFilter === 'CANCELLED' && styles.statusTabPillActive]}>
+                <AppText variant="caption" color={statusFilter === 'CANCELLED' ? '#FFFFFF' : '#DC263B'} style={{ fontWeight: '700' }}>
+                  Cancelled ({cancelledCount ?? 0})
+                </AppText>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Pressable
+                onPress={() => { setStatusFilter('ALL'); setPage(0); }}
+                style={[styles.statusTabPill, statusFilter === 'ALL' && styles.statusTabPillActive]}>
+                <AppText variant="caption" color={statusFilter === 'ALL' ? '#FFFFFF' : colors.ink} style={{ fontWeight: '700' }}>
+                  All ({authorizedRecords.length})
+                </AppText>
+              </Pressable>
+              <View style={styles.statusTabPill}>
+                <AppText variant="caption" color={colors.ink} style={{ fontWeight: '700' }}>
+                  Today ({todayVisits.length})
+                </AppText>
+              </View>
+              <View style={styles.statusTabPill}>
+                <AppText variant="caption" color="#1769E0" style={{ fontWeight: '700' }}>
+                  Upcoming ({authorizedRecords.filter(upcoming).length})
+                </AppText>
+              </View>
+              <Pressable
+                onPress={() => { setStatusFilter(statusFilter === 'REQUESTED' ? 'ALL' : 'REQUESTED'); setPage(0); }}
+                style={[styles.statusTabPill, statusFilter === 'REQUESTED' && styles.statusTabPillActive]}>
+                <AppText variant="caption" color={statusFilter === 'REQUESTED' ? '#FFFFFF' : '#E87500'} style={{ fontWeight: '700' }}>
+                  Pending ({pendingCount ?? 0})
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => { setStatusFilter(statusFilter === 'COMPLETED' ? 'ALL' : 'COMPLETED'); setPage(0); }}
+                style={[styles.statusTabPill, statusFilter === 'COMPLETED' && styles.statusTabPillActive]}>
+                <AppText variant="caption" color={statusFilter === 'COMPLETED' ? '#FFFFFF' : '#119652'} style={{ fontWeight: '700' }}>
+                  Completed ({completedCount ?? 0})
+                </AppText>
+              </Pressable>
+            </>
+          )}
+        </ScrollView>
+
+        {visitCounts?.errors.length ? (
+          <AppText variant="caption" color={colors.error} style={styles.countErrors}>
+            Some visit counts could not be loaded: {visitCounts.errors.join(' · ')}
+          </AppText>
+        ) : null}
+
+        {/* Compact 1-Row View & Filter Strip */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.compactFilterStrip}>
           <View style={styles.toolbar}>
             <Pressable
               accessibilityRole="button"
@@ -1166,31 +1297,7 @@ export function VisitManagementScreen({
               <AppText variant="caption" color={visitPalette.text} style={{ fontWeight: viewMode === 'SCHEDULE' ? '700' : '500' }}>Schedule</AppText>
             </Pressable>
           </View>
-          {hasActiveFilters ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Clear all active filters"
-              onPress={clearFilters}
-              style={styles.clearFiltersBtn}>
-              <Icon name="x" size={13} color="#C92A36" />
-              <AppText variant="caption" color="#C92A36" style={styles.clearFiltersText}>Clear filters</AppText>
-            </Pressable>
-          ) : null}
-        </View>
 
-        <View style={styles.searchBox}>
-          <Icon name="search" size={17} color={colors.muted} />
-          <TextInput
-            value={search}
-            onChangeText={value => { setSearch(value); setPage(0); }}
-            placeholder="Search booking ID, customer, property, phone..."
-            placeholderTextColor={colors.muted}
-            accessibilityLabel="Search visits by booking ID, customer, phone, property, or visit notes"
-            style={styles.searchInput}
-          />
-        </View>
-
-        <View style={styles.filterChipsRow}>
           {PROPERTY_TYPE_FILTERS.map(type => (
             <Pressable
               key={type}
@@ -1201,63 +1308,75 @@ export function VisitManagementScreen({
                 setPropertyTypeFilter(type);
                 setPage(0);
               }}
-              style={[styles.filterChip, propertyTypeFilter === type && styles.filterChipActive]}>
+              style={[styles.compactPill, propertyTypeFilter === type && styles.compactPillActive]}>
               <AppText
                 variant="caption"
                 color={propertyTypeFilter === type ? visitPalette.navy : visitPalette.text}
-                style={propertyTypeFilter === type ? styles.filterChipTextActive : undefined}>
+                style={{ fontWeight: propertyTypeFilter === type ? '700' : '600' }}>
                 {type === 'ALL' ? 'All Types' : type}
               </AppText>
             </Pressable>
           ))}
-        </View>
 
-        <View style={styles.filtersRow}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Filter by property"
             onPress={() => setFilterMenu('property')}
-            style={styles.dropdownFilter}>
-            <Icon name="building" size={15} color={visitPalette.navy} />
-            <AppText variant="caption" color={visitPalette.text} numberOfLines={1} style={styles.dropdownFilterText}>
+            style={[styles.compactPill, propertyFilter !== 'ALL' && styles.compactPillActive]}>
+            <Icon name="building" size={13} color={propertyFilter !== 'ALL' ? visitPalette.navy : colors.muted} />
+            <AppText variant="caption" color={propertyFilter !== 'ALL' ? visitPalette.navy : visitPalette.text} numberOfLines={1} style={{ fontWeight: '600', maxWidth: 120 }}>
               {propertyFilter === 'ALL'
-                ? 'All Properties'
+                ? 'Property'
                 : properties.find(([key]) => key === propertyFilter)?.[1] ?? propertyFilter}
             </AppText>
-            <Icon name="chevronDown" size={13} color={visitPalette.text} />
+            <Icon name="chevronDown" size={12} color={colors.muted} />
           </Pressable>
+
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Filter by date range"
             onPress={() => setFilterMenu('date')}
-            style={styles.dropdownFilter}>
-            <Icon name="calendar" size={15} color={visitPalette.navy} />
-            <AppText variant="caption" color={visitPalette.text} numberOfLines={1} style={styles.dropdownFilterText}>
-              {dateRange === 'ALL' ? 'Date Range' : dateRange === 'TODAY' ? 'Today' : dateRange === 'WEEK' ? 'Next 7 days' : 'Custom dates'}
+            style={[styles.compactPill, dateRange !== 'ALL' && styles.compactPillActive]}>
+            <Icon name="calendar" size={13} color={dateRange !== 'ALL' ? visitPalette.navy : colors.muted} />
+            <AppText variant="caption" color={dateRange !== 'ALL' ? visitPalette.navy : visitPalette.text} numberOfLines={1} style={{ fontWeight: '600' }}>
+              {dateRange === 'ALL' ? 'Date' : dateRange === 'TODAY' ? 'Today' : dateRange === 'WEEK' ? '7 Days' : 'Custom'}
             </AppText>
-            <Icon name="chevronDown" size={13} color={visitPalette.text} />
+            <Icon name="chevronDown" size={12} color={colors.muted} />
           </Pressable>
-        </View>
+
+          {hasActiveFilters ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear all active filters"
+              onPress={clearFilters}
+              style={styles.clearFiltersBtn}>
+              <Icon name="x" size={13} color="#C92A36" />
+              <AppText variant="caption" color="#C92A36" style={styles.clearFiltersText}>Reset</AppText>
+            </Pressable>
+          ) : null}
+        </ScrollView>
+
         {dateRange === 'CUSTOM' ? (
-          <View style={styles.dateFilters}>
-            <View style={styles.dateField}>
-              <TextField label="From date" value={dateFrom} onChangeText={setDateFrom} placeholder="YYYY-MM-DD" />
+          <Card style={{ marginBottom: spacing.sm, padding: spacing.sm }}>
+            <View style={styles.dateFilters}>
+              <View style={styles.dateField}>
+                <TextField label="From date" value={dateFrom} onChangeText={setDateFrom} placeholder="YYYY-MM-DD" />
+              </View>
+              <View style={styles.dateField}>
+                <TextField label="To date" value={dateTo} onChangeText={setDateTo} placeholder="YYYY-MM-DD" />
+              </View>
             </View>
-            <View style={styles.dateField}>
-              <TextField label="To date" value={dateTo} onChangeText={setDateTo} placeholder="YYYY-MM-DD" />
-            </View>
-          </View>
+            {(dateFrom && !isValidVisitDate(dateFrom)) || (dateTo && !isValidVisitDate(dateTo)) ? (
+              <AppText variant="caption" color={colors.error} style={styles.dateError}>
+                Enter date filters using YYYY-MM-DD.
+              </AppText>
+            ) : dateFrom && dateTo && dateFrom > dateTo ? (
+              <AppText variant="caption" color={colors.error} style={styles.dateError}>
+                The start date must be on or before the end date.
+              </AppText>
+            ) : null}
+          </Card>
         ) : null}
-        {(dateFrom && !isValidVisitDate(dateFrom)) || (dateTo && !isValidVisitDate(dateTo)) ? (
-          <AppText variant="caption" color={colors.error} style={styles.dateError}>
-            Enter date filters using YYYY-MM-DD.
-          </AppText>
-        ) : dateFrom && dateTo && dateFrom > dateTo ? (
-          <AppText variant="caption" color={colors.error} style={styles.dateError}>
-            The start date must be on or before the end date.
-          </AppText>
-        ) : null}
-      </Card>
       {filteredRecords.length === 0 ? (
         <EmptyView
           title={authorizedRecords.length ? 'No matching visits' : 'No visits found'}
@@ -1303,14 +1422,16 @@ export function VisitManagementScreen({
           onPress={() => setPage(current => current + 1)}
         />
       </View>
+      </Screen>
 
       <Modal
         visible={filterMenu !== null}
         transparent
         animationType="fade"
         onRequestClose={() => setFilterMenu(null)}>
-        <Pressable style={styles.actionOverlay} onPress={() => setFilterMenu(null)}>
-          <Pressable style={styles.actionSheet} onPress={event => event.stopPropagation()}>
+        <View style={styles.actionOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setFilterMenu(null)} />
+          <View style={styles.actionSheet}>
             <View style={styles.detailHeader}>
               <AppText variant="h2">
                 {filterMenu === 'property' ? 'Filter by property' : 'Filter by date'}
@@ -1372,8 +1493,8 @@ export function VisitManagementScreen({
                 ))
               ) : null}
             </ScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
 
       <Modal
@@ -1488,8 +1609,7 @@ export function VisitManagementScreen({
             return;
           }
           if (!actionBusy) {
-            setSelected(null);
-            setDetailError(null);
+            dismissVisitDetails();
           }
         }}>
         <View style={{ flex: 1 }}>
@@ -1504,7 +1624,7 @@ export function VisitManagementScreen({
             <AppText variant="h2">Visit details</AppText>
             <Pressable
               onPress={() => {
-                if (!actionBusy) setSelected(null);
+                if (!actionBusy) dismissVisitDetails();
               }}
               disabled={actionBusy}
               accessibilityRole="button"
@@ -1602,11 +1722,11 @@ export function VisitManagementScreen({
                           {fb.wantsToProceed !== undefined ? (
                             <View style={[
                               styles.proceedBadge,
-                              { backgroundColor: fb.wantsToProceed ? '#DCFCE7' : '#FEE2E2' },
+                              { backgroundColor: fb.wantsToProceed ? '#FDF2F2' : '#FEE2E2' },
                             ]}>
                               <AppText
                                 variant="caption"
-                                color={fb.wantsToProceed ? '#166534' : '#991B1B'}
+                                color={fb.wantsToProceed ? '#940106' : '#991B1B'}
                                 style={styles.proceedBadgeText}
                               >
                                 {fb.wantsToProceed ? 'Interested in property' : 'Not proceeding'}
@@ -1741,14 +1861,14 @@ export function VisitManagementScreen({
                   width: 58,
                   height: 58,
                   borderRadius: 29,
-                  backgroundColor: '#DCFCE7',
+                  backgroundColor: '#FDF2F2',
                   borderWidth: 1,
-                  borderColor: '#86EFAC',
+                  borderColor: '#F5C2C4',
                   alignItems: 'center',
                   justifyContent: 'center',
                   marginBottom: 14,
                 }}>
-                  <Icon name="checkCircle" size={32} color="#166534" strokeWidth={2.2} />
+                  <Icon name="checkCircle" size={32} color="#940106" strokeWidth={2.2} />
                 </View>
                 <AppText variant="h2" style={{ textAlign: 'center', marginBottom: 6 }}>
                   Complete this visit?
@@ -1854,7 +1974,7 @@ export function VisitManagementScreen({
         <GlobalAlertModal useOverlay />
         </View>
       </Modal>
-    </Screen>
+    </View>
   );
 }
 
@@ -1923,7 +2043,7 @@ const styles = StyleSheet.create({
   refreshIconBtn: {
     width: 38,
     height: 38,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E9DCE2',
     backgroundColor: colors.white,
@@ -2042,21 +2162,21 @@ const styles = StyleSheet.create({
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 38,
-    marginBottom: spacing.xs,
-    paddingHorizontal: spacing.sm,
+    height: 44,
+    marginBottom: 10,
+    paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: '#E9DCE2',
-    borderRadius: 10,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
     backgroundColor: colors.white,
   },
   searchInput: {
     flex: 1,
     minWidth: 0,
-    minHeight: 38,
+    height: 42,
     marginLeft: spacing.xs,
     color: colors.ink,
-    fontSize: 13,
+    fontSize: 14,
     paddingVertical: 0,
   },
   filterChipsRow: {
@@ -2219,16 +2339,15 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   viewButton: {
-    minHeight: 44,
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: spacing.xs,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    marginTop: spacing.xs,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: visitPalette.navy,
   },
   viewButtonText: {
     fontWeight: '700',
@@ -2464,5 +2583,146 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     gap: spacing.sm,
     marginTop: spacing.md,
+  },
+  heroHeader: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    gap: 10,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  heroEyebrow: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  heroIconActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  heroIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+  },
+  heroQuickActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  heroPrimaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 38,
+    borderRadius: 10,
+    backgroundColor: visitPalette.navy,
+    paddingHorizontal: 12,
+  },
+  heroGhostBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 38,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+    paddingHorizontal: 12,
+  },
+  statusTabsScroll: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 8,
+  },
+  statusTabPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  statusTabPillActive: {
+    backgroundColor: visitPalette.navy,
+    borderColor: visitPalette.navy,
+  },
+  compactFilterStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 12,
+  },
+  compactPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  compactPillActive: {
+    borderColor: visitPalette.navy,
+    backgroundColor: '#FDF2F2',
+  },
+  visitMainInfo: {
+    paddingVertical: 10,
+    gap: 6,
+  },
+  visitInfoLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  visitCustomerChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  visitScheduleBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 10,
+    marginBottom: 10,
+  },
+  scheduleSlotRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  scheduleAccentBar: {
+    width: 3,
+    height: 30,
+    borderRadius: 2,
   },
 });

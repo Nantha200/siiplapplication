@@ -68,6 +68,15 @@ export const TextField = forwardRef<React.ComponentRef<typeof TextInput>, TextFi
       (/range|slot|10:00-11:00/i.test(`${label} ${placeholder || ''}`)),
   );
 
+  const isDdMmYyyy = /dd\/mm\/yyyy/i.test(`${label} ${placeholder || ''}`);
+  const normalizedPickerInitialDate = (() => {
+    if (typeof value !== 'string') return undefined;
+    const trimmed = value.trim();
+    const dmy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(trimmed);
+    if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    return trimmed || undefined;
+  })();
+
   return (
     <View style={styles.wrap}>
       <AppText variant="label" color={colors.ink} style={styles.label}>
@@ -99,7 +108,7 @@ export const TextField = forwardRef<React.ComponentRef<typeof TextInput>, TextFi
               {value ? String(value) : (placeholder || (isDateField ? 'YYYY-MM-DD' : 'Select Time'))}
             </AppText>
             <View style={styles.iconRight} pointerEvents="none">
-              <Icon name={isDateField ? 'calendar' : 'clock'} size={18} color="#730000" />
+              <Icon name={isDateField ? 'calendar' : 'clock'} size={18} color="#17365D" />
             </View>
           </View>
         </Pressable>
@@ -143,9 +152,13 @@ export const TextField = forwardRef<React.ComponentRef<typeof TextInput>, TextFi
           visible={calendarOpen}
           onClose={() => setCalendarOpen(false)}
           onSelectDate={dateStr => {
-            onChangeText?.(dateStr);
+            const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+            const formatted = isDdMmYyyy && isoMatch
+              ? `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`
+              : dateStr;
+            onChangeText?.(formatted);
           }}
-          initialDate={typeof value === 'string' ? value : undefined}
+          initialDate={normalizedPickerInitialDate}
           minDate={minDate}
           maxDate={maxDate}
           title={pickerTitle || label}
@@ -176,6 +189,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   pickerText: {
+    flex: 1,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -191,14 +205,14 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   inputWithIcon: {
-    paddingRight: 44,
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   iconRight: {
-    position: 'absolute',
-    right: 14,
-    top: '50%',
-    transform: [{ translateY: -9 }],
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   inputFocused: {
     borderColor: colors.primary,

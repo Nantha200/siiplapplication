@@ -109,9 +109,9 @@ Property management requests required documents. After the application is approv
 | `PATCH` | `/api/tenant-kyc/admin/{documentId}/review` | Review with `documentStatus` and optional `reviewReason`; client falls back to `POST /api/tenant-kyc/{documentId}/review` on 404. |
 | `GET` | `/api/tenant-kyc/admin/{documentId}/download` | Admin download; client falls back to `/api/tenant-kyc/{documentId}/download` on 404. |
 
-For `REJECTED` or `CORRECTION_REQUIRED`, the admin client requires a review reason. Only an authorized reviewer should decide a document status. There is no KYC auto-accept or placeholder-document helper in this mobile app; acceptance is an explicit admin operation.
+For `REJECTED` or `RESUBMISSION_REQUIRED`, the admin client requires a review reason. Only an authorized reviewer should decide a document status. Legacy `CORRECTION_REQUIRED` records remain readable, but new KYC review decisions use `RESUBMISSION_REQUIRED`. There is no KYC auto-accept or placeholder-document helper in this mobile app; acceptance is an explicit admin operation.
 
-The supplied API contract does not define a separate admin upload-on-behalf endpoint. The mobile UI exposes this action only to administrators and uses the tenant document-upload route; the backend must explicitly authorize that role before this flow is used in production. Confirm the multipart field names with the backend controller.
+The Admin mobile UI does not upload KYC documents on a tenant's behalf. Tenants upload their own documents through the tenant KYC flow; Admin and Staff review the submitted documents.
 
 ### Step 5 — Agreement
 
@@ -138,7 +138,7 @@ The expected agreement status lifecycle is:
 | `AVAILABLE_TO_USER` | Admin published the original; tenant can download and upload a signed copy. |
 | `USER_DRAFT` | Tenant uploaded a copy but has not submitted it. |
 | `SUBMITTED` | Tenant submitted the copy; admin/staff reviews it. |
-| `CORRECTION_REQUIRED` | Tenant replaces the copy and resubmits it. |
+| `RESUBMISSION_REQUIRED` | Tenant replaces the copy and resubmits it. |
 | `REJECTED` | Copy was rejected; further action depends on policy. |
 | `VERIFIED` | Admin accepted the signed copy; tenant may acknowledge. |
 | `ACKNOWLEDGED` | Tenant acknowledged the verified agreement. |
@@ -184,15 +184,16 @@ The Admin **Tenant Payments** screen lists cases at the payment stage and provid
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/admin/tenant-onboarding/{onboardingId}` | Load onboarding/payment readiness details for a case. |
+| `GET` | `/api/admin/tenant-payments/{applicationId}` | Load deposit and rent payment entries for an admin payment case. |
 | `POST` | `/api/admin/tenant-payments/{applicationId}/deposit-config` | Configure a CASH or RAZORPAY deposit plan and installments. |
 | `POST` | `/api/admin/tenant-payments/entries/{entryId}/cash-collected` | Record a received cash installment with a receipt reference. |
 | `POST` | `/api/admin/tenant-payments/{applicationId}/lease-config` | Configure a lease payment after deposit installments are paid. |
-| `POST` | `/api/admin/tenant-rent/{applicationId}/config` | Configure rent (due day 1–28, grace period 0–60 days). |
+| `POST` | `/api/admin/tenant-rent/{applicationId}/config` | Configure monthly rent, due day 1–28, and grace period 0–60 days. |
 | `POST` | `/api/admin/tenant-rent/{applicationId}/generate-current-month` | Generate the current month's rent invoice. |
 | `GET` | `/api/admin/tenant-rent/overdue` | List overdue rent; the backend may update overdue statuses. |
 | `POST` | `/api/admin/tenant-payments/{applicationId}/deposit-settlement` | Record a refund or adjustment in the deposit ledger. |
 
-The Admin Payments client validates basic amounts, dates, and configured limits before sending requests. The server must enforce all rules, including that deposit installment totals match the plan, lease/rent setup prerequisites are met, cash entries are pending and use `CASH`, and cumulative settlements do not exceed the deposit collected. A deposit settlement is a ledger record only; it does not initiate a bank transfer or Razorpay payout.
+The Admin Payments client validates basic amounts, dates, and configured limits before sending requests. Cash collection is limited to pending, server-returned deposit or lease entries explicitly marked `CASH`; monthly rent collection is not available through the Admin cash-collection action. A deposit settlement is a ledger record only; it does not initiate a bank transfer or Razorpay payout.
 
 The customer Razorpay order/verify API contract is documented here, but the mobile **Payment History** screen still uses the older payment-intent flow. Integrate the supplied order/verify contract with an approved Razorpay checkout implementation before using it for customer payments. Never place `RAZORPAY_KEY_SECRET` in the frontend or mark a payment paid from a redirect alone.
 

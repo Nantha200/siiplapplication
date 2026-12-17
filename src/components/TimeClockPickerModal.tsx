@@ -288,8 +288,8 @@ export function TimeClockPickerModal({
               {/* Range Preview Notice */}
               {isRange ? (
                 <View style={styles.rangePreviewBox}>
-                  <Icon name="check" size={13} color="#166534" />
-                  <AppText variant="caption" color="#166534" style={styles.rangePreviewText}>
+                  <Icon name="check" size={13} color="#940106" />
+                  <AppText variant="caption" color="#940106" style={styles.rangePreviewText}>
                     1-Hour Slot: {formattedTimeRange24}
                   </AppText>
                 </View>
@@ -423,7 +423,7 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   tabBtnTextActive: {
-    color: '#730000',
+    color: '#17365D',
     fontWeight: '700',
   },
   clockSection: {
@@ -452,7 +452,7 @@ const styles = StyleSheet.create({
     minWidth: 64,
   },
   digitBoxActive: {
-    borderColor: '#730000',
+    borderColor: '#17365D',
     backgroundColor: '#FFF5F5',
   },
   digitText: {
@@ -486,7 +486,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   ampmBtnActive: {
-    backgroundColor: '#730000',
+    backgroundColor: '#17365D',
   },
   ampmText: {
     fontSize: 11,
@@ -522,8 +522,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   hourCellSelected: {
-    backgroundColor: '#730000',
-    borderColor: '#730000',
+    backgroundColor: '#17365D',
+    borderColor: '#17365D',
   },
   hourCellText: {
     fontSize: 14,
@@ -549,8 +549,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   minuteCellSelected: {
-    backgroundColor: '#730000',
-    borderColor: '#730000',
+    backgroundColor: '#17365D',
+    borderColor: '#17365D',
   },
   minuteCellText: {
     fontSize: 15,
@@ -564,7 +564,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#FDF2F2',
     paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: 8,
@@ -573,7 +573,7 @@ const styles = StyleSheet.create({
   rangePreviewText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#166534',
+    color: '#940106',
   },
   presetsList: {
     maxHeight: 280,
@@ -625,7 +625,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   confirmBtn: {
-    backgroundColor: '#730000',
+    backgroundColor: '#17365D',
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: radius.md,

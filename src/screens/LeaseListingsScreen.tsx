@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   FlatList,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,50 +13,97 @@ import {
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getLeaseProperties, rentMediaUrl } from '../api/rent';
+import { getAllRentalListings, getLeaseProperties, rentMediaUrl } from '../api/rent';
 import { isPropertyAvailableForCustomer } from '../utils/propertyOccupancyStore';
 import { sessionStore } from '../api/auth';
-import { AppText, Card, EmptyView, ErrorView, Icon, LoadingView, NetworkBanner, OwnerContactCard, RemoteImage, Screen, WatchlistHeartButton } from '../components';
+import {
+  AppText,
+  EmptyView,
+  ErrorView,
+  Icon,
+  NetworkBanner,
+  OwnerContactCard,
+  RemoteImage,
+  Screen,
+  WatchlistHeartButton,
+} from '../components';
 import { useAsync } from '../hooks/useAsync';
 
-import { colors, radius, shadow, spacing } from '../theme';
+import { colors, radius, spacing } from '../theme';
 import type { RentProperty } from '../types/api';
 import type { RootStackParamList } from '../types/navigation';
 import { formatCurrency, formatSqft } from '../utils/format';
 import { getCoverImageMedia } from '../utils/media';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
-
+type ListingMode = 'ALL' | 'RENT' | 'LEASE';
+type SortMode = 'FEATURED' | 'LOW_TO_HIGH' | 'HIGH_TO_LOW';
 
 export function LeaseListingsScreen() {
   const insets = useSafeAreaInsets();
   const nav = useNavigation<Nav>();
   const route = useRoute();
+  const shimmerAnim = useRef(new Animated.Value(0.45)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shimmerAnim, { toValue: 0.9, duration: 850, useNativeDriver: true }),
+        Animated.timing(shimmerAnim, { toValue: 0.45, duration: 850, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [shimmerAnim]);
   const hasStackHeader = route.name === 'LeaseListings';
   const [session, setSession] = useState(sessionStore.getSession());
   useEffect(() => sessionStore.subscribe(setSession), []);
   const isOwner = session?.user?.role === 'OWNER' || session?.user?.role === 'ADMIN';
+
+  const [listingMode, setListingMode] = useState<ListingMode>(hasStackHeader ? 'LEASE' : 'ALL');
   const [selectedType, setSelectedType] = useState('ALL');
+  const [sortMode, setSortMode] = useState<SortMode>('FEATURED');
   const [searchQuery, setSearchQuery] = useState('');
 
   const { data: properties, loading, error, reload } = useAsync<RentProperty[]>(
-    () => getLeaseProperties(),
-    [],
-    { cacheKey: 'lease_properties_0_100' },
+    () => (hasStackHeader ? getLeaseProperties() : getAllRentalListings()),
+    [hasStackHeader],
+    { cacheKey: hasStackHeader ? 'lease_properties_0_100' : 'explore_all_properties_0_100' },
+  );
+
+  const availableProperties = useMemo(
+    () => (properties ?? []).filter(isPropertyAvailableForCustomer),
+    [properties],
+  );
+
+  const modeScopedProperties = useMemo(() => {
+    if (listingMode === 'ALL') return availableProperties;
+    return availableProperties.filter(p => {
+      const lt = String(p.listingType || '').toUpperCase();
+      return listingMode === 'LEASE' ? lt === 'LEASE' : lt !== 'LEASE';
+    });
+  }, [availableProperties, listingMode]);
+
+  const rentCount = useMemo(
+    () => availableProperties.filter(p => String(p.listingType || '').toUpperCase() !== 'LEASE').length,
+    [availableProperties],
+  );
+  const leaseCount = useMemo(
+    () => availableProperties.filter(p => String(p.listingType || '').toUpperCase() === 'LEASE').length,
+    [availableProperties],
   );
 
   const propertyTypes = useMemo(() => {
     const uniqueTypes = new Map<string, string>();
-    properties?.forEach(property => {
+    modeScopedProperties.forEach(property => {
       const propertyType = property.propertyType?.trim();
       if (propertyType) uniqueTypes.set(propertyType.toLowerCase(), propertyType);
     });
     return ['ALL', ...uniqueTypes.values()];
-  }, [properties]);
+  }, [modeScopedProperties]);
 
   const filtered = useMemo(() => {
-    if (!properties) return [];
-    let list = properties.filter(isPropertyAvailableForCustomer);
+    let list = modeScopedProperties;
 
     if (selectedType !== 'ALL') {
       list = list.filter(
@@ -73,51 +122,84 @@ export function LeaseListingsScreen() {
       });
     }
 
+    if (sortMode !== 'FEATURED') {
+      list = [...list].sort((a, b) => {
+        const isLeaseA = String(a.listingType || '').toUpperCase() === 'LEASE';
+        const isLeaseB = String(b.listingType || '').toUpperCase() === 'LEASE';
+        const priceA = (isLeaseA ? a.leaseAmount || a.monthlyRent : a.monthlyRent || a.leaseAmount) || 0;
+        const priceB = (isLeaseB ? b.leaseAmount || b.monthlyRent : b.monthlyRent || b.leaseAmount) || 0;
+        return sortMode === 'LOW_TO_HIGH' ? priceA - priceB : priceB - priceA;
+      });
+    }
+
     return list;
-  }, [properties, selectedType, searchQuery]);
+  }, [modeScopedProperties, selectedType, searchQuery, sortMode]);
+
+  const cycleSortMode = () => {
+    setSortMode(prev =>
+      prev === 'FEATURED' ? 'LOW_TO_HIGH' : prev === 'LOW_TO_HIGH' ? 'HIGH_TO_LOW' : 'FEATURED',
+    );
+  };
 
   return (
-    <Screen scroll={false} padded={false}>
-      {/* Header & Search Section */}
+    <View style={styles.screenBg}>
+      <Screen scroll={false} padded={false}>
+      {/* InfoNest Navy App Header */}
       <View
         style={[
           styles.header,
-          { paddingTop: hasStackHeader ? spacing.sm : Math.max(insets.top + spacing.xs, spacing.md) },
+          { paddingTop: hasStackHeader ? spacing.sm : Math.max(insets.top + spacing.xs, 20) },
         ]}>
+        <Image
+          source={require('../assets/onboard_villa.jpg')}
+          style={styles.headerBgImage}
+          resizeMode="cover"
+        />
         <View style={styles.topRow}>
           <View style={styles.flex}>
             <View style={styles.brandRow}>
               <View style={styles.brandDot} />
-              <AppText variant="caption" color={colors.primary} style={styles.brandSubtitle}>
-                RESIDENTIAL LEASE
+              <AppText variant="caption" color="#F5C2C4" style={styles.brandSubtitle}>
+                {hasStackHeader ? 'RESIDENTIAL LEASE' : 'DISCOVER PROPERTIES'}
               </AppText>
             </View>
-            <AppText variant="h2" color={colors.ink}>
-              Lease Properties
+            <AppText variant="h2" color="#FFFFFF" style={styles.headerTitle}>
+              {hasStackHeader ? 'Lease Properties' : 'Explore Homes'}
             </AppText>
           </View>
           {isOwner ? (
             <Pressable
               style={styles.postBtn}
-              onPress={() => nav.navigate('RentalSubmit', { initialLookingFor: 'LEASE' })}
+              onPress={() => nav.navigate('RentalSubmit', { initialLookingFor: listingMode === 'RENT' ? 'RENT' : 'LEASE' })}
               accessibilityRole="button"
-              accessibilityLabel="List Your Property for Lease">
-              <Icon name="plusCircle" size={14} color={colors.white} />
-              <AppText variant="caption" color={colors.white} style={styles.postBtnText}>
-                List Lease
+              accessibilityLabel="List Your Property">
+              <Icon name="plusCircle" size={14} color="#17365D" />
+              <AppText variant="caption" color="#17365D" style={styles.postBtnText}>
+                List Home
               </AppText>
             </Pressable>
-          ) : null}
+          ) : (
+            <Pressable
+              style={styles.sortPill}
+              onPress={cycleSortMode}
+              accessibilityRole="button"
+              accessibilityLabel="Change sort order">
+              <Icon name="sliders" size={13} color="#FFFFFF" />
+              <AppText variant="caption" color="#FFFFFF" style={styles.sortPillText}>
+                {sortMode === 'FEATURED' ? 'Sort' : sortMode === 'LOW_TO_HIGH' ? 'Price ↑' : 'Price ↓'}
+              </AppText>
+            </Pressable>
+          )}
         </View>
 
         {/* Search Input Bar */}
         <View style={styles.searchBar}>
-          <Icon name="search" size={18} color={colors.muted} />
+          <Icon name="search" size={17} color="#64748B" />
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Search apartment, villa, or area..."
-            placeholderTextColor={colors.muted}
+            placeholder="Search area, city, BHK, or villa..."
+            placeholderTextColor="#94A3B8"
             style={styles.searchInput}
             clearButtonMode="while-editing"
           />
@@ -126,27 +208,57 @@ export function LeaseListingsScreen() {
               onPress={() => setSearchQuery('')}
               accessibilityRole="button"
               accessibilityLabel="Clear search text">
-              <AppText variant="caption" color={colors.muted} style={styles.clearBtn}>
-                Clear
-              </AppText>
+              <Icon name="x" size={16} color="#64748B" />
             </Pressable>
           ) : null}
         </View>
 
-        {/* Filter Chips */}
+        {/* Rent / Lease / All Mode Segmented Bar when in Explore Tab */}
+        {!hasStackHeader ? (
+          <View style={styles.modeSegmentRow}>
+            {([
+              { id: 'ALL' as const, label: `All (${availableProperties.length})` },
+              { id: 'RENT' as const, label: `Rent (${rentCount})` },
+              { id: 'LEASE' as const, label: `Lease (${leaseCount})` },
+            ]).map(seg => {
+              const active = listingMode === seg.id;
+              return (
+                <Pressable
+                  key={seg.id}
+                  onPress={() => {
+                    setListingMode(seg.id);
+                    setSelectedType('ALL');
+                  }}
+                  style={[styles.modeSegmentPill, active && styles.modeSegmentPillActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}>
+                  <AppText
+                    variant="caption"
+                    color={active ? '#17365D' : '#CBD5E1'}
+                    style={[styles.modeSegmentText, active && styles.modeSegmentTextActive]}>
+                    {seg.label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+      </View>
+
+      {/* Filter Chips Strip + Results Bar */}
+      <View style={styles.filterBarWrap}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tabScrollContent}>
           {propertyTypes.map(type => {
             const active = selectedType === type;
-            const count = properties
-              ? type === 'ALL'
-                ? properties.length
-                : properties.filter(
+            const count =
+              type === 'ALL'
+                ? modeScopedProperties.length
+                : modeScopedProperties.filter(
                     p => p.propertyType?.trim().toLowerCase() === type.toLowerCase(),
-                  ).length
-              : 0;
+                  ).length;
 
             return (
               <Pressable
@@ -157,20 +269,18 @@ export function LeaseListingsScreen() {
                 accessibilityState={{ selected: active }}>
                 <AppText
                   variant="caption"
-                  color={active ? colors.white : colors.body}
+                  color={active ? '#FFFFFF' : '#17365D'}
                   style={styles.tabText}>
-                  {type}
+                  {type === 'ALL' ? 'All Types' : type}
                 </AppText>
-                {properties && count > 0 ? (
-                  <View style={[styles.badgeCount, active && styles.badgeCountActive]}>
-                    <AppText
-                      variant="caption"
-                      color={active ? colors.primary : colors.muted}
-                      style={styles.badgeCountText}>
-                      {count}
-                    </AppText>
-                  </View>
-                ) : null}
+                <View style={[styles.badgeCount, active && styles.badgeCountActive]}>
+                  <AppText
+                    variant="caption"
+                    color={active ? '#17365D' : '#64748B'}
+                    style={styles.badgeCountText}>
+                    {count}
+                  </AppText>
+                </View>
               </Pressable>
             );
           })}
@@ -182,39 +292,72 @@ export function LeaseListingsScreen() {
 
       {/* Main Content States */}
       {loading && !properties ? (
-        <LoadingView label="Loading verified lease listings..." />
+        <ScrollView
+          contentContainerStyle={[styles.listContent, { paddingBottom: Math.max(insets.bottom, 12) + 92 }]}
+          showsVerticalScrollIndicator={false}>
+          {[0, 1, 2].map(idx => (
+            <Animated.View key={`explore-skel-${idx}`} style={[styles.skeletonCard, { opacity: shimmerAnim }]}>
+              <View style={styles.skeletonMedia} />
+              <View style={styles.skeletonBody}>
+                <View style={[styles.skeletonLine, { width: '48%', height: 20 }]} />
+                <View style={[styles.skeletonLine, { width: '78%', height: 15 }]} />
+                <View style={[styles.skeletonLine, { width: '58%', height: 12 }]} />
+                <View style={styles.skeletonGrid} />
+              </View>
+            </Animated.View>
+          ))}
+        </ScrollView>
       ) : error && (!properties || properties.length === 0) ? (
         <ErrorView error={error} onRetry={reload} />
       ) : filtered.length === 0 ? (
         <EmptyView
           icon="inbox"
-          title="No Lease Properties Found"
+          title="No Matching Properties"
           message={
             searchQuery
-              ? `No lease properties match "${searchQuery}". Try a different keyword or filter.`
-              : `We couldn't find any lease listings matching ${selectedType}.`
+              ? `No properties match "${searchQuery}". Try clearing filters or searching another locality.`
+              : `No properties found under ${selectedType === 'ALL' ? listingMode : selectedType}.`
           }
         />
       ) : (
         <FlatList
           data={filtered}
-          keyExtractor={item => String(item.id)}
-          numColumns={2}
-          columnWrapperStyle={styles.columnWrapper}
+          keyExtractor={item => `${item.listingType || 'PROP'}-${item.id}`}
           contentContainerStyle={[
             styles.listContent,
-            { paddingBottom: Math.max(insets.bottom, 12) + 90 },
+            { paddingBottom: Math.max(insets.bottom, 12) + 92 },
           ]}
           showsVerticalScrollIndicator={false}
+          ListHeaderComponent={
+            <View style={styles.resultsBar}>
+              <View style={styles.resultsCountRow}>
+                <View style={styles.resultsGreenDot} />
+                <AppText variant="caption" color="#334155" style={styles.resultsCountText}>
+                  {filtered.length} Verified {filtered.length === 1 ? 'Property' : 'Properties'}
+                </AppText>
+              </View>
+              <Pressable
+                onPress={cycleSortMode}
+                style={styles.resultsSortChip}
+                accessibilityRole="button">
+                <Icon name="sliders" size={12} color="#17365D" />
+                <AppText variant="caption" color="#17365D" style={styles.resultsSortText}>
+                  {sortMode === 'FEATURED' ? 'Featured' : sortMode === 'LOW_TO_HIGH' ? 'Price: Low → High' : 'Price: High → Low'}
+                </AppText>
+              </Pressable>
+            </View>
+          }
           refreshControl={
             <RefreshControl
               refreshing={loading}
               onRefresh={reload}
-              colors={[colors.primary]}
-              tintColor={colors.primary}
+              colors={['#17365D']}
+              tintColor="#17365D"
             />
           }
-          renderItem={({ item, index }) => {
+          renderItem={({ item }) => {
+            const isLease = String(item.listingType || '').toUpperCase() === 'LEASE';
+            const listingType = isLease ? 'LEASE' : 'RENT';
             const directImage =
               (typeof item.primaryImageUrl === 'string' && item.primaryImageUrl) ||
               (typeof item.imageUrl === 'string' && item.imageUrl) ||
@@ -236,41 +379,55 @@ export function LeaseListingsScreen() {
             );
 
             const imgUrl = (directImage ? rentMediaUrl(directImage) : resolvedFromMedia) || '';
-            const primaryPrice = item.leaseAmount || item.monthlyRent;
-            const priceStr = primaryPrice ? formatCurrency(primaryPrice) : 'Contact for pricing';
+            const primaryPrice = isLease
+              ? item.leaseAmount || item.monthlyRent
+              : item.monthlyRent || item.leaseAmount;
+            const priceStr = primaryPrice ? formatCurrency(primaryPrice) : 'On request';
             const locationStr = [item.area, item.city].filter(Boolean).join(', ') || 'Bengaluru';
             const titleStr =
               item.aboutProperty ||
+              item.propertyTitle ||
               `${item.bedroomType || ''} ${item.propertyType || 'Property'}`.trim() ||
-              'Residential Lease Unit';
+              'Verified Residence';
+            const bhkLabel = item.bedroomType || (item.noOfBedrooms ? `${item.noOfBedrooms} BHK` : null);
+            const durationStr = isLease ? (item.leaseDuration || item.depositDuration || 'Fixed Lease') : 'Monthly Rent';
 
             return (
-              <Card
-                style={styles.card}
+              <Pressable
+                style={({ pressed }) => [styles.card, pressed && { opacity: 0.96 }]}
                 onPress={() =>
-                  nav.navigate('RentDetail', { id: item.id, listingType: 'LEASE', initialImageUrl: imgUrl || undefined })
+                  nav.navigate('RentDetail', { id: item.id, listingType, initialImageUrl: imgUrl || undefined })
                 }
                 accessibilityRole="button"
                 accessibilityLabel={`${titleStr}, ${priceStr} in ${locationStr}`}>
-                {/* Media Container */}
+                {/* Spacious 16:9 Media Cover */}
                 <View style={styles.imageContainer}>
                   <RemoteImage
                     uri={imgUrl}
                     fallbackText="No photo uploaded"
                     showLoadingText={false}
                     style={styles.image}
-                    aspectRatio={4 / 3}
+                    aspectRatio={16 / 9}
+                    rounded={false}
                   />
                   <View style={styles.badgeRow}>
-                    <View style={styles.leaseTag}>
-                      <AppText variant="caption" color={colors.white} style={styles.badgeText}>
-                        LEASE
-                      </AppText>
+                    <View style={styles.leftImageBadges}>
+                      <View style={[styles.leaseTag, isLease ? styles.tagTeal : styles.tagNavy]}>
+                        <AppText variant="caption" color="#FFFFFF" style={styles.badgeText}>
+                          {isLease ? 'FOR LEASE' : 'FOR RENT'}
+                        </AppText>
+                      </View>
+                      <View style={styles.verifiedGlassTag}>
+                        <Icon name="shield" size={10} color="#FFFFFF" />
+                        <AppText variant="caption" color="#FFFFFF" style={styles.verifiedGlassText}>
+                          Verified
+                        </AppText>
+                      </View>
                     </View>
                     <WatchlistHeartButton
                       item={{
                         id: item.id,
-                        listingType: 'LEASE',
+                        listingType,
                         title: titleStr,
                         price: primaryPrice || 0,
                         location: locationStr,
@@ -280,82 +437,177 @@ export function LeaseListingsScreen() {
                         noOfBedrooms: item.noOfBedrooms,
                         noOfBathrooms: item.noOfBathrooms,
                         amenities: item.amenities,
-                        isPremium: true,
+                        isPremium: isLease,
                         imageUrl: imgUrl,
                         addedAt: new Date().toISOString(),
                       }}
-                      size={28}
-                      iconSize={14}
+                      size={34}
+                      iconSize={16}
                     />
+                  </View>
+                  <View style={styles.bottomImageBadges}>
+                    <View style={styles.imageDarkPill}>
+                      <Icon name="mapPin" size={11} color="#FFFFFF" />
+                      <AppText variant="caption" color="#FFFFFF" style={styles.imageDarkPillText} numberOfLines={1}>
+                        {item.city || locationStr}
+                      </AppText>
+                    </View>
+                    {rawMedia.length > 0 ? (
+                      <View style={styles.imageDarkPill}>
+                        <Icon name="image" size={11} color="#FFFFFF" />
+                        <AppText variant="caption" color="#FFFFFF" style={styles.imageDarkPillText}>
+                          {rawMedia.length}
+                        </AppText>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
 
                 {/* Content Body */}
                 <View style={styles.cardBody}>
-                  {/* Price */}
-                  <AppText variant="h3" color={colors.primary} style={styles.priceText} numberOfLines={1}>
-                    {priceStr}
-                  </AppText>
+                  <View style={styles.priceRow}>
+                    <View style={styles.priceWrap}>
+                      <AppText variant="h3" color="#17365D" style={styles.priceText} numberOfLines={1}>
+                        {priceStr}
+                      </AppText>
+                      <AppText variant="caption" color="#64748B" style={styles.priceDurationText}>
+                        {isLease ? ' /lease' : ' /month'}
+                      </AppText>
+                    </View>
+                    <View style={styles.durationPill}>
+                      <AppText variant="caption" color="#17365D" style={styles.durationLabel} numberOfLines={1}>
+                        {durationStr}
+                      </AppText>
+                    </View>
+                  </View>
 
-                  {/* Property Title & Location */}
-                  <AppText variant="label" color={colors.ink} numberOfLines={1} style={styles.title}>
+                  <AppText variant="label" color="#0F172A" numberOfLines={1} style={styles.title}>
                     {titleStr}
                   </AppText>
 
                   <View style={styles.locationRow}>
-                    <Icon name="mapPin" size={12} color={colors.primary} />
-                    <AppText variant="caption" color={colors.body} numberOfLines={1} style={styles.locationText}>
+                    <Icon name="mapPin" size={13} color="#940106" />
+                    <AppText variant="caption" color="#64748B" numberOfLines={1} style={styles.locationText}>
                       {locationStr}
                     </AppText>
                   </View>
 
-                  {/* Feature & Specification Chips */}
-                  <View style={styles.specRow}>
-                    {item.propertyType ? (
-                      <View style={styles.specChip}>
-                        <AppText variant="caption" color={colors.body} style={styles.specChipText} numberOfLines={1}>
-                          {item.propertyType}
+                  {/* Feature & Specification Strip (NoBroker-style 3-Col) */}
+                  <View style={styles.nbSpecStrip}>
+                    <View style={styles.nbSpecCol}>
+                      <View style={styles.nbSpecIconRow}>
+                        <Icon name="bed" size={12} color="#17365D" />
+                        <AppText variant="label" color="#17365D" numberOfLines={1}>
+                          {bhkLabel || item.propertyType || 'Home'}
                         </AppText>
                       </View>
-                    ) : null}
-                    {item.areaSqft ? (
-                      <View style={styles.specChip}>
-                        <AppText variant="caption" color={colors.body} style={styles.specChipText} numberOfLines={1}>
-                          {formatSqft(item.areaSqft)}
+                      <AppText variant="caption" color="#64748B" numberOfLines={1}>
+                        Config
+                      </AppText>
+                    </View>
+                    <View style={styles.nbSpecDivider} />
+                    <View style={styles.nbSpecCol}>
+                      <View style={styles.nbSpecIconRow}>
+                        <Icon name="maximize" size={11} color="#0F172A" />
+                        <AppText variant="label" color="#0F172A" numberOfLines={1}>
+                          {item.areaSqft ? formatSqft(item.areaSqft) : 'Standard'}
                         </AppText>
                       </View>
-                    ) : null}
+                      <AppText variant="caption" color="#64748B" numberOfLines={1}>
+                        Built-up Area
+                      </AppText>
+                    </View>
+                    <View style={styles.nbSpecDivider} />
+                    <View style={styles.nbSpecCol}>
+                      <View style={styles.nbSpecIconRow}>
+                        <Icon name="home" size={11} color="#0F172A" />
+                        <AppText variant="label" color="#0F172A" numberOfLines={1}>
+                          {item.furnishingType || durationStr}
+                        </AppText>
+                      </View>
+                      <AppText variant="caption" color="#64748B" numberOfLines={1}>
+                        {item.furnishingType ? 'Furnishing' : 'Term'}
+                      </AppText>
+                    </View>
                   </View>
 
-                  {/* Owner Contact (Free unlocks for first 5) */}
-                  <OwnerContactCard
-                    propertyId={item.id}
-                    propertyType="LEASE"
-                    propertyTitle={titleStr}
-                    propertyLocation={locationStr}
-                    propertyPrice={primaryPrice ?? undefined}
-                    propertyCategory={item.propertyType}
-                    compact
-                  />
+                  {Array.isArray(item.amenities) && item.amenities.length > 0 ? (
+                    <View style={styles.amenityPreviewRow}>
+                      {item.amenities.slice(0, 3).map((amenity, aIdx) => (
+                        <View key={`am-${aIdx}`} style={styles.amenityMiniChip}>
+                          <AppText variant="caption" color="#475569" style={styles.amenityMiniText} numberOfLines={1}>
+                            {String(amenity)}
+                          </AppText>
+                        </View>
+                      ))}
+                      {item.amenities.length > 3 ? (
+                        <AppText variant="caption" color="#17365D" style={styles.amenityMoreText}>
+                          +{item.amenities.length - 3} more
+                        </AppText>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  {/* Footer CTA + Owner Contact */}
+                  <View style={styles.cardFooterRow}>
+                    <View style={{ flex: 1 }}>
+                      <OwnerContactCard
+                        propertyId={item.id}
+                        propertyType={listingType}
+                        propertyTitle={titleStr}
+                        propertyLocation={locationStr}
+                        propertyPrice={primaryPrice ?? undefined}
+                        propertyCategory={item.propertyType}
+                        compact
+                      />
+                    </View>
+                    <Pressable
+                      onPress={() =>
+                        nav.navigate('RentDetail', { id: item.id, listingType, initialImageUrl: imgUrl || undefined })
+                      }
+                      style={styles.detailsPillBtn}
+                      accessibilityRole="button">
+                      <AppText variant="caption" color="#FFFFFF" style={styles.detailsPillText}>
+                        Details
+                      </AppText>
+                      <Icon name="arrowRight" size={12} color="#FFFFFF" />
+                    </Pressable>
+                  </View>
                 </View>
-              </Card>
+              </Pressable>
             );
           }}
         />
       )}
-    </Screen>
+      </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screenBg: { flex: 1, backgroundColor: '#F4F7FB' },
   flex: { flex: 1 },
   header: {
-    backgroundColor: colors.white,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    backgroundColor: '#17365D',
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
+    overflow: 'hidden',
+    position: 'relative',
+    shadowColor: '#0F2440',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  headerBgImage: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    opacity: 0.22,
   },
   topRow: {
     flexDirection: 'row',
@@ -370,113 +622,148 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   brandDot: {
-    width: 6,
-    height: 6,
+    width: 7,
+    height: 7,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    backgroundColor: '#940106',
   },
   brandSubtitle: {
     fontWeight: '800',
-    letterSpacing: 0.8,
+    letterSpacing: 0.9,
     fontSize: 10,
+  },
+  headerTitle: {
+    fontWeight: '900',
   },
   postBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.primary,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 3,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: radius.pill,
     gap: 5,
-    ...shadow.card,
   },
   postBtnText: {
-    fontWeight: '700',
+    fontWeight: '800',
     fontSize: 12,
+  },
+  sortPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    gap: 5,
+  },
+  sortPillText: {
+    fontWeight: '700',
+    fontSize: 11.5,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.white,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: spacing.md,
-    paddingVertical: 4,
-    marginBottom: spacing.sm,
-    gap: spacing.xs,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 13.5,
     color: colors.ink,
     padding: 0,
   },
-  clearBtn: {
-    fontWeight: '600',
-    fontSize: 11,
-    paddingHorizontal: 4,
+  modeSegmentRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    padding: 4,
+    borderRadius: radius.pill,
+  },
+  modeSegmentPill: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeSegmentPillActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  modeSegmentText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  modeSegmentTextActive: {
+    fontWeight: '800',
+  },
+  filterBarWrap: {
+    paddingTop: 10,
+    paddingBottom: 4,
   },
   tabScrollContent: {
     flexDirection: 'row',
-    gap: spacing.xs + 2,
-    paddingVertical: spacing.xs,
+    gap: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 2,
   },
   tab: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 1,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#DCE5F0',
     backgroundColor: colors.white,
     gap: 6,
   },
   tabActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
+    backgroundColor: '#17365D',
+    borderColor: '#17365D',
   },
   tabText: {
     fontWeight: '700',
     fontSize: 12,
   },
   badgeCount: {
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#EEF4FA',
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: radius.pill,
   },
   badgeCountActive: {
-    backgroundColor: colors.white,
+    backgroundColor: '#FFFFFF',
   },
   badgeCountText: {
     fontSize: 10,
     fontWeight: '800',
   },
   listContent: {
-    padding: spacing.sm,
-    paddingBottom: spacing.xxl,
-  },
-  columnWrapper: {
-    justifyContent: 'space-between',
-    gap: spacing.sm,
+    padding: spacing.md,
+    gap: 14,
   },
   card: {
-    flex: 1,
-    maxWidth: '48.5%',
-    marginBottom: spacing.sm,
-    padding: 0,
-    overflow: 'hidden',
     backgroundColor: colors.white,
-    borderRadius: radius.lg,
+    borderRadius: 20,
+    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: colors.border,
-    ...shadow.card,
+    borderColor: '#DCE5F0',
+    shadowColor: '#17365D',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 3,
   },
   imageContainer: {
     width: '100%',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#E2E8F0',
     position: 'relative',
   },
   image: {
@@ -484,156 +771,271 @@ const styles = StyleSheet.create({
   },
   badgeRow: {
     position: 'absolute',
-    top: spacing.xs,
-    left: spacing.xs,
-    right: spacing.xs,
+    top: 12,
+    left: 12,
+    right: 12,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  badgeLeftGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
   leaseTag: {
-    backgroundColor: colors.primaryDark,
-    paddingHorizontal: spacing.xs + 2,
-    paddingVertical: 2,
-    borderRadius: radius.xs,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  tagNavy: {
+    backgroundColor: 'rgba(23, 54, 93, 0.92)',
+  },
+  tagTeal: {
+    backgroundColor: 'rgba(148, 1, 6, 0.94)',
   },
   badgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  typeBadge: {
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: radius.sm,
-  },
-  typeBadgeText: {
     fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
   },
   cardBody: {
-    padding: spacing.sm,
+    padding: 14,
   },
   priceRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: spacing.xs,
+    marginBottom: 4,
   },
   priceWrap: {
     flexDirection: 'row',
     alignItems: 'baseline',
   },
   priceText: {
-    fontWeight: '800',
-    fontSize: 14,
-    marginBottom: 2,
+    fontWeight: '900',
+    fontSize: 19,
   },
   priceDurationText: {
     fontWeight: '600',
+    fontSize: 12,
     marginLeft: 2,
   },
   durationPill: {
-    backgroundColor: colors.white,
-    paddingHorizontal: spacing.sm,
+    backgroundColor: '#FDF2F2',
+    paddingHorizontal: 9,
     paddingVertical: 3,
-    borderRadius: radius.sm,
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBEAE3',
   },
   durationLabel: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
   },
   title: {
-    fontSize: 12,
-    fontWeight: '700',
-    marginBottom: 2,
+    fontSize: 16,
+    fontWeight: '800',
+    marginBottom: 3,
   },
   locationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    marginTop: 2,
-    marginBottom: 4,
+    gap: 5,
+    marginBottom: 10,
   },
   locationText: {
     flex: 1,
-    fontSize: 11,
+    fontSize: 12.5,
   },
   specRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 4,
-    marginTop: 4,
+    gap: 6,
+    marginBottom: 12,
   },
   specChip: {
-    backgroundColor: colors.white,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: radius.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F4F7FB',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
   specChipText: {
-    fontSize: 10,
+    fontSize: 11,
+    fontWeight: '700',
   },
-  spec: {
-    alignItems: 'flex-start',
+  cardFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#EDF2F7',
   },
-  actionRow: {
+  detailsPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#17365D',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 12,
+  },
+  detailsPillText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  nbSpecStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+    marginBottom: 10,
+  },
+  nbSpecCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 4,
+  },
+  nbSpecDivider: {
+    width: 1,
+    height: 26,
+    backgroundColor: '#E2E8F0',
+  },
+  nbSpecIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  resultsBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: spacing.md,
-    paddingTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    gap: spacing.sm,
+    marginBottom: 10,
+    paddingHorizontal: 2,
   },
-  callBtn: {
+  resultsCountRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.primaryLight,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 2,
-    borderRadius: radius.pill,
-    gap: 4,
+    gap: 6,
   },
-  callBtnText: {
+  resultsGreenDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#940106',
+  },
+  resultsCountText: {
     fontWeight: '700',
-    fontSize: 12,
+    fontSize: 12.5,
   },
-  visitBtn: {
+  resultsSortChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.softBg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 2,
-    borderRadius: radius.pill,
+    gap: 5,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: colors.border,
-    gap: 4,
+    borderColor: '#CBD5E1',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  visitBtnText: {
-    fontWeight: '600',
-    fontSize: 12,
+  resultsSortText: {
+    fontWeight: '700',
+    fontSize: 11,
   },
-  detailsBtn: {
+  leftImageBadges: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    marginLeft: 'auto',
+    gap: 6,
   },
-  detailsBtnText: {
+  verifiedGlassTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  verifiedGlassText: {
+    fontSize: 10,
     fontWeight: '700',
-    fontSize: 13,
+  },
+  bottomImageBadges: {
+    position: 'absolute',
+    bottom: 10,
+    left: 10,
+    right: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  imageDarkPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.7)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    maxWidth: '72%',
+  },
+  imageDarkPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  amenityPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 10,
+  },
+  amenityMiniChip: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  amenityMiniText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+  },
+  amenityMoreText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  skeletonCard: {
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    marginBottom: 14,
+  },
+  skeletonMedia: {
+    width: '100%',
+    height: 190,
+    backgroundColor: '#E2E8F0',
+  },
+  skeletonBody: {
+    padding: 14,
+    gap: 10,
+  },
+  skeletonLine: {
+    borderRadius: 6,
+    backgroundColor: '#E2E8F0',
+  },
+  skeletonGrid: {
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+    marginTop: 4,
   },
 });

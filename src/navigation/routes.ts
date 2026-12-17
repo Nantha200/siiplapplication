@@ -34,6 +34,8 @@ import {
 import { VisitManagementScreen } from '../screens/VisitManagementScreen';
 import { AdminUsersScreen } from '../screens/AdminUsersScreen';
 import { AdminCustomerViewingTrackerScreen } from '../screens/AdminCustomerViewingTrackerScreen';
+import { AdminPropertyReviewTrackerScreen } from '../screens/AdminPropertyReviewTrackerScreen';
+import { UnifiedPropertiesRouteScreen } from '../screens/UnifiedPropertiesScreen';
 import type { RootScreenName } from '../types/navigation';
 
 /**
@@ -306,10 +308,10 @@ export const SCREENS: Record<RootScreenName, ScreenMeta> = {
     component: AdminModuleScreen,
   },
   AdminProperties: {
-    title: 'Buy / Sell Properties',
-    web: '/properties',
+    title: 'Properties Portfolio',
+    web: '/rent/properties',
     stage: 6,
-    component: AdminModuleScreen,
+    component: UnifiedPropertiesRouteScreen,
   },
   AdminRent: {
     title: 'Rental Properties',
@@ -406,6 +408,12 @@ export const SCREENS: Record<RootScreenName, ScreenMeta> = {
     web: '/property-viewing-tracker',
     stage: 6,
     component: AdminCustomerViewingTrackerScreen,
+  },
+  AdminPropertyReviewTracker: {
+    title: 'Property Review Tracker',
+    web: '/property-review-tracker',
+    stage: 6,
+    component: AdminPropertyReviewTrackerScreen,
   },
   AdminStaff: {
     title: 'Staff Management',

@@ -10,6 +10,7 @@ import {
 } from './tenantWorkflow';
 import { propertyOccupancyStore } from '../utils/propertyOccupancyStore';
 import { pmsVisitNotificationBus } from '../utils/pmsVisitNotificationBus';
+import { cleanRole } from '../utils/pmsAccess';
 
 export type PmsAdminModule =
   | 'projects'
@@ -55,11 +56,40 @@ export type PmsAdminAction =
   | 'resetPassword'
   | 'delete';
 
+export interface PmsInterestedCustomer {
+  customerId?: number;
+  customerName?: string;
+  mobile?: string;
+  email?: string;
+  totalActivities?: number;
+  propertyViews?: number;
+  enquiries?: number;
+  visitRequests?: number;
+  visitsScheduled?: number;
+  visitsCompleted?: number;
+  contactRequests?: number;
+  firstActivity?: string;
+  lastActivity?: string;
+  interestStatus?: string;
+  [key: string]: unknown;
+}
+
+export interface PmsInterestedCustomersPage {
+  records: PmsInterestedCustomer[];
+  pagination: {
+    page: number;
+    size: number;
+    totalElements: number;
+    totalPages: number;
+  };
+  listingType?: string;
+}
+
 const LIST_ENDPOINTS: Record<PmsAdminModule, string> = {
   projects: '/projects',
-  properties: '/properties',
+  properties: '/admin/properties',
   rent: '/admin/rent/properties',
-  lease: '/admin/lease/properties',
+  lease: '/properties/lease',
   enquiries: '/enquiries',
   visits: '/property-visits',
   interests: '/property-interests/admin/all',
@@ -84,24 +114,41 @@ function unwrap(value: unknown): unknown {
 
 function requiredList<T>(value: unknown, label: string): T[] {
   const result = unwrap(value);
+  const listWrapperKeys = [
+    'content',
+    'items',
+    'records',
+    'history',
+    'paidHistory',
+    'payments',
+    'rentPayments',
+    'overduePayments',
+    'audit',
+    'audits',
+    'auditLogs',
+    'logs',
+    'timeline',
+    'events',
+    'activities',
+    'media',
+    'propertyMedia',
+    'properties',
+    'applications',
+    'onboardingRecords',
+    'onboardings',
+    'cases',
+    'invitations',
+    'users',
+    'pmsUsers',
+  ] as const;
   if (
     !Array.isArray(result) &&
     !(
       result &&
       typeof result === 'object' &&
-      (Array.isArray((result as Record<string, unknown>).content) ||
-        Array.isArray((result as Record<string, unknown>).items) ||
-        Array.isArray((result as Record<string, unknown>).records) ||
-        Array.isArray((result as Record<string, unknown>).media) ||
-        Array.isArray((result as Record<string, unknown>).propertyMedia) ||
-        Array.isArray((result as Record<string, unknown>).properties) ||
-        Array.isArray((result as Record<string, unknown>).applications) ||
-        Array.isArray((result as Record<string, unknown>).onboardingRecords) ||
-        Array.isArray((result as Record<string, unknown>).onboardings) ||
-        Array.isArray((result as Record<string, unknown>).cases) ||
-        Array.isArray((result as Record<string, unknown>).invitations) ||
-        Array.isArray((result as Record<string, unknown>).users) ||
-        Array.isArray((result as Record<string, unknown>).pmsUsers))
+      listWrapperKeys.some(key =>
+        Array.isArray((result as Record<string, unknown>)[key]),
+      )
     )
   ) {
     throw new ApiError(
@@ -117,6 +164,18 @@ function requiredList<T>(value: unknown, label: string): T[] {
     record?.content ??
       record?.items ??
       record?.records ??
+      record?.history ??
+      record?.paidHistory ??
+      record?.payments ??
+      record?.rentPayments ??
+      record?.overduePayments ??
+      record?.audit ??
+      record?.audits ??
+      record?.auditLogs ??
+      record?.logs ??
+      record?.timeline ??
+      record?.events ??
+      record?.activities ??
       record?.media ??
       record?.propertyMedia ??
       record?.properties ??
@@ -219,10 +278,41 @@ function assertMutationSucceeded(
   }
 }
 
+function requirePmsRole(allowed: readonly string[], message: string): void {
+  const role = cleanRole(sessionStore.getUser()?.role);
+  if (!allowed.includes(role)) {
+    throw new ApiError('client', message, 403);
+  }
+}
+
 export async function getPmsAdminRecords<T = Record<string, unknown>>(
   module: PmsAdminModule,
   params?: Record<string, unknown>,
 ): Promise<T[]> {
+  if (module === 'interests' && cleanRole(sessionStore.getUser()?.role) !== 'ADMIN') {
+    throw new ApiError(
+      'client',
+      'Only administrators can view all property interests.',
+      403,
+    );
+  }
+  if (module === 'invitations') {
+    requirePmsRole(
+      ['ADMIN', 'PMS_ADMIN'],
+      'Only administrators and PMS admins can view tenant invitations.',
+    );
+  }
+  if (module === 'lease') {
+    const queryParams = {
+      page: params?.page ?? 0,
+      size: params?.size ?? 100,
+    };
+    return requestList<T>(
+      LIST_ENDPOINTS.lease,
+      'lease properties',
+      queryParams,
+    );
+  }
   if (
     module === 'staff' &&
     typeof params?.role === 'string' &&
@@ -294,6 +384,72 @@ export async function getPmsAdminRecords<T = Record<string, unknown>>(
   return requestList<T>(LIST_ENDPOINTS[module], module, params);
 }
 
+export async function getPmsInterestedCustomers(
+  propertyId: Id,
+  page = 0,
+  size = 20,
+): Promise<PmsInterestedCustomersPage> {
+  const id = Number(propertyId);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new Error('Property ID must be a positive numeric ID.');
+  }
+  if (!Number.isSafeInteger(page) || page < 0 ||
+    !Number.isSafeInteger(size) || size <= 0) {
+    throw new Error('Interested customer pagination values are invalid.');
+  }
+
+  let response = await apiGet<unknown>(
+    `/property/properties/${id}/interested-customers`,
+    { params: { page, size, sort: 'lastActivity,desc' } },
+  );
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (!response || typeof response !== 'object' || Array.isArray(response)) break;
+    const body = response as Record<string, unknown>;
+    const rows = [body.data, body.content, body.items, body.records, body.results]
+      .find(Array.isArray);
+    if (Array.isArray(rows)) {
+      if (!rows.every(item => item && typeof item === 'object' && !Array.isArray(item))) {
+        throw new ApiError(
+          'parse',
+          'The interested customers response contains an invalid customer record.',
+        );
+      }
+      const rawPagination = body.pagination && typeof body.pagination === 'object'
+        ? body.pagination as Record<string, unknown>
+        : {};
+      const paginationValues = [
+        rawPagination.page,
+        rawPagination.size,
+        rawPagination.totalElements,
+        rawPagination.totalPages,
+      ].map(Number);
+      if (!paginationValues.every(value => Number.isSafeInteger(value) && value >= 0) ||
+        paginationValues[1] === 0) {
+        throw new ApiError(
+          'parse',
+          'The interested customers response did not contain valid pagination details.',
+        );
+      }
+      return {
+        records: rows as PmsInterestedCustomer[],
+        pagination: {
+          page: paginationValues[0],
+          size: paginationValues[1],
+          totalElements: paginationValues[2],
+          totalPages: paginationValues[3],
+        },
+        listingType: typeof body.listingType === 'string' ? body.listingType : undefined,
+      };
+    }
+    if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data)) break;
+    response = body.data;
+  }
+  throw new ApiError(
+    'parse',
+    'The interested customers response did not contain a valid page.',
+  );
+}
+
 export interface PmsAdminPropertyFilters {
   listingType?: string;
   status?: string;
@@ -317,7 +473,7 @@ export async function getPmsAdminProperties(
   return records.filter(
     record =>
       matches(record.listingType, filters.listingType) &&
-      matches(record.status, filters.status) &&
+      matches(record.approvalStatus ?? record.status, filters.status) &&
       matches(record.propertyType, filters.propertyType) &&
       matches(record.city, filters.city),
   );
@@ -328,6 +484,16 @@ export async function getPmsAdminEnquiries(
   page = 0,
   size = 100,
 ): Promise<unknown[]> {
+  if (sessionStore.getUser()?.role !== 'ADMIN') {
+    throw new ApiError(
+      'client',
+      'Only administrators can view property-search enquiries.',
+      403,
+    );
+  }
+  if (purpose !== 'RENT' && purpose !== 'LEASE') {
+    throw new ApiError('client', 'Choose RENT or LEASE enquiries.');
+  }
   if (
     !Number.isSafeInteger(page) ||
     page < 0 ||
@@ -339,13 +505,18 @@ export async function getPmsAdminEnquiries(
       'The enquiry page and page size must be valid positive numbers.',
     );
   }
-  const response = await apiGet<unknown>(
-    `/admin/user-enquiries/purpose/${purpose}`,
-    {
-      params: { page, size },
-    },
+  const records = await requestAllPages<Record<string, unknown>>(
+    '/admin/user-enquiries',
+    'property-search enquiries',
+    { size },
   );
-  return requiredList<unknown>(response, `${purpose.toLowerCase()} enquiries`);
+  const matchingRecords = records.filter(record => {
+    const listingType = String(
+      record.lookingFor ?? record.purpose ?? record.listingType,
+    ).trim().toUpperCase();
+    return listingType === purpose;
+  });
+  return matchingRecords.slice(page * size, (page + 1) * size);
 }
 
 export type PmsEnquiryStatus = 'NEW' | 'IN_PROGRESS' | 'RESPONDED' | 'CLOSED';
@@ -353,6 +524,13 @@ export type PmsEnquiryStatus = 'NEW' | 'IN_PROGRESS' | 'RESPONDED' | 'CLOSED';
 export async function getPmsAdminEnquiryDetail<T = Record<string, unknown>>(
   id: Id,
 ): Promise<T> {
+  if (sessionStore.getUser()?.role !== 'ADMIN') {
+    throw new ApiError(
+      'client',
+      'Only administrators can view property-search enquiry details.',
+      403,
+    );
+  }
   const result = unwrap(
     await apiGet<unknown>(`/admin/user-enquiries/${requireId(id)}`),
   );
@@ -369,6 +547,13 @@ export async function updatePmsAdminEnquiryStatus(
   id: Id,
   status: PmsEnquiryStatus | string,
 ): Promise<unknown> {
+  if (sessionStore.getUser()?.role !== 'ADMIN') {
+    throw new ApiError(
+      'client',
+      'Only administrators can update property-search enquiry status.',
+      403,
+    );
+  }
   const normalizedStatus = status.trim().toUpperCase();
   if (
     !['NEW', 'IN_PROGRESS', 'RESPONDED', 'CLOSED'].includes(normalizedStatus)
@@ -652,7 +837,7 @@ export async function getPmsAdminRecordDetail<T = unknown>(
     module === 'rent'
       ? `/admin/rent/${key}`
       : module === 'lease'
-      ? `/admin/lease/properties/${key}`
+      ? `/properties/details/${key}`
       : module === 'staff'
       ? `/pms-users/${key}`
       : module === 'testimonials'
@@ -668,7 +853,6 @@ export async function getPmsAdminOverview(): Promise<
 > {
   const modules: PmsAdminModule[] = [
     'properties',
-    'rent',
     'lease',
     'enquiries',
     'visits',
@@ -720,6 +904,37 @@ export async function deletePmsAdminLeaseMedia(
   const property = requireId(propertyId);
   const media = requireId(mediaId);
   await http.delete(`/admin/lease/${property}/media/${media}`);
+}
+
+export async function getPmsAdminPropertyMedia<T = Record<string, unknown>>(
+  propertyId: Id,
+): Promise<T[]> {
+  const key = requireId(propertyId);
+  return requestList<T>(`/admin/properties/${key}/media`, 'property media');
+}
+
+export async function updatePmsAdminPropertyMedia(
+  propertyId: Id,
+  mediaId: Id,
+  params: { mediaType?: string; displayOrder?: number; isPrimary?: boolean },
+): Promise<unknown> {
+  const property = requireId(propertyId);
+  const media = requireId(mediaId);
+  const response = await http.put<unknown>(
+    `/admin/properties/${property}/media/${media}`,
+    undefined,
+    { params },
+  );
+  return unwrap(response.data);
+}
+
+export async function deletePmsAdminPropertyMedia(
+  propertyId: Id,
+  mediaId: Id,
+): Promise<void> {
+  const property = requireId(propertyId);
+  const media = requireId(mediaId);
+  await http.delete(`/admin/properties/${property}/media/${media}`);
 }
 
 export async function createPmsAdminRecord<T = unknown>(
@@ -1429,19 +1644,111 @@ export async function runPmsAdminAction(
     module === 'applications' &&
     (action === 'approve' || action === 'reject')
   ) {
-    if (sessionStore.getUser()?.role === 'STAFF') {
-      throw new ApiError(
-        'client',
-        'Only administrators can approve or reject tenant applications.',
-        403,
+    requirePmsRole(
+      ['ADMIN', 'PMS_ADMIN'],
+      'Only administrators and PMS admins can approve or reject tenant applications.',
+    );
+    if (action === 'approve' && payload) {
+      const reviewFlagKeys = [
+        ['identityVerified', 'applicantDetailsVerified'],
+        ['addressVerified', 'propertyEligibilityVerified'],
+        ['incomeVerified', 'occupancyDetailsVerified'],
+        ['employmentVerified', 'employmentDetailsVerified'],
+      ];
+      const hasAnyFlag = reviewFlagKeys.some(pair =>
+        pair.some(key => payload[key] !== undefined),
       );
+      if (hasAnyFlag) {
+        const allVerified = reviewFlagKeys.every(pair =>
+          pair.some(key => payload[key] === true),
+        );
+        if (!allVerified) {
+          throw new Error(
+            'Complete all four application review checks (identity, address, income, and employment) before approving.',
+          );
+        }
+      }
     }
     const reason =
       String(payload?.reason ?? '').trim() ||
-      (action === 'approve' ? 'Application approved by administrator' : '');
+      (action === 'approve' ? 'Verification review completed by Admin' : '');
+    const internalNotes =
+      String(payload?.internalNotes ?? '').trim() ||
+      'Applicant details, property eligibility, occupancy and employment verified';
+    const customerMessage =
+      String(payload?.customerMessage ?? '').trim() ||
+      'Application reviewed, eligibility verified and approved';
+
     if (action === 'reject' && !reason) {
       throw new Error('A reason is required to reject a tenant application.');
     }
+
+    if (action === 'approve') {
+      const reviewPayload = {
+        identityVerified: true,
+        addressVerified: true,
+        incomeVerified: true,
+        employmentVerified: true,
+        customerMessage,
+        internalNotes,
+        reason,
+      };
+      const approveBody = {
+        internalNotes,
+        reason,
+      };
+
+      // Step 1: Ensure application review flags are marked verified first
+      try {
+        await reviewPmsTenantApplication(id, reviewPayload);
+      } catch (reviewErr) {
+        const revMsg = reviewErr instanceof Error ? reviewErr.message.toLowerCase() : '';
+        if (!revMsg.includes('already reviewed') && !revMsg.includes('already approved')) {
+          throw reviewErr;
+        }
+      }
+
+      // Step 2: Approve with retry/fallback matching website tenantOnboardingService.js
+      try {
+        const response = await requestMutation(
+          'post',
+          `/tenant-applications/admin/${key}/approve`,
+          approveBody,
+        );
+        assertMutationSucceeded(response, 'Unable to approve this tenant application.');
+        return response;
+      } catch (approveErr) {
+        const errMsg = approveErr instanceof Error ? approveErr.message.toLowerCase() : '';
+        if (errMsg.includes('verification')) {
+          await reviewPmsTenantApplication(id, reviewPayload);
+          const retryRes = await requestMutation(
+            'post',
+            `/tenant-applications/admin/${key}/approve`,
+            approveBody,
+          );
+          assertMutationSucceeded(retryRes, 'Unable to approve this tenant application.');
+          return retryRes;
+        }
+        if (
+          errMsg.includes('cannot be approved in its current status') ||
+          errMsg.includes('already approved')
+        ) {
+          try {
+            const latest = (await getPmsAdminTenantApplication(id)) as Record<string, unknown>;
+            const latestStatus = String(
+              latest?.status ?? latest?.applicationStatus ?? '',
+            ).trim().toUpperCase();
+            if (latestStatus === 'APPROVED') {
+              return latest;
+            }
+          } catch {
+            // Fall through and rethrow original error if status check fails
+          }
+        }
+        throw approveErr;
+      }
+    }
+
     const response = await requestMutation(
       'post',
       `/tenant-applications/admin/${key}/${action}`,
@@ -1659,6 +1966,13 @@ export async function assignPmsPropertyInterest(
   interestId: Id,
   staffId: Id,
 ): Promise<unknown> {
+  if (sessionStore.getUser()?.role !== 'ADMIN') {
+    throw new ApiError(
+      'client',
+      'Only administrators can assign property interests.',
+      403,
+    );
+  }
   const key = requireId(interestId);
   const staff = Number(staffId);
   if (!Number.isSafeInteger(staff) || staff <= 0)
@@ -1671,10 +1985,11 @@ export async function assignPmsPropertyInterest(
 export async function getPmsPropertyInterestHistory(
   interestId: Id,
 ): Promise<unknown[]> {
-  if (sessionStore.getUser()?.role !== 'ADMIN') {
+  const role = cleanRole(sessionStore.getUser()?.role);
+  if (role !== 'STAFF' && role !== 'PMS_ADMIN') {
     throw new ApiError(
       'client',
-      'Only administrators can view property interest history.',
+      'Only PMS admins and staff can view property interest history.',
       403,
     );
   }
@@ -1688,15 +2003,52 @@ export async function addPmsPropertyInterestFollowup(
   interestId: Id,
   payload: { status: string; note: string; nextFollowupAt?: string },
 ): Promise<unknown> {
-  if (!payload.status.trim() || !payload.note.trim()) {
-    throw new Error('A follow-up status and note are required.');
+  const role = cleanRole(sessionStore.getUser()?.role);
+  if (role !== 'STAFF' && role !== 'PMS_ADMIN') {
+    throw new ApiError(
+      'client',
+      'Only PMS admins and staff can add a property interest follow-up.',
+      403,
+    );
+  }
+  const status = payload.status.trim().toUpperCase();
+  const allowedStatuses = [
+    'OPEN',
+    'REFOLLOWUP',
+    'CLOSED',
+    'CONVERTED',
+    'NOT_INTERESTED',
+  ];
+  if (!allowedStatuses.includes(status)) {
+    throw new Error('Choose a valid property interest status.');
+  }
+  const note = payload.note.trim();
+  if (!note) {
+    throw new Error('A follow-up note is required.');
+  }
+  if (note.length > 2000) {
+    throw new Error('Follow-up notes must be 2,000 characters or fewer.');
+  }
+  let nextFollowupAt = payload.nextFollowupAt?.trim();
+  if (status === 'REFOLLOWUP') {
+    const parsedDate = nextFollowupAt ? new Date(nextFollowupAt) : undefined;
+    if (!parsedDate || Number.isNaN(parsedDate.getTime())) {
+      throw new Error('Enter a valid next follow-up date and time.');
+    }
+    if (parsedDate.getTime() <= Date.now()) {
+      throw new Error('The next follow-up date and time must be in the future.');
+    }
+  } else if (nextFollowupAt) {
+    const parsedDate = new Date(nextFollowupAt);
+    if (Number.isNaN(parsedDate.getTime())) {
+      throw new Error('Enter a valid next follow-up date and time.');
+    }
   }
   const body: Record<string, unknown> = {
-    status: payload.status,
-    note: payload.note.trim(),
+    status,
+    note,
   };
-  if (payload.nextFollowupAt?.trim())
-    body.nextFollowupAt = payload.nextFollowupAt.trim();
+  if (nextFollowupAt) body.nextFollowupAt = nextFollowupAt;
   return requestMutation(
     'post',
     `/property-interests/${requireId(interestId)}/followups`,
@@ -1716,6 +2068,10 @@ export async function reviewPmsTenantApplication(
     reason?: string;
   },
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS administrators or staff can review tenant applications.',
+  );
   const response = await requestMutation(
     'put',
     `/tenant-applications/admin/${requireId(applicationId)}/review`,
@@ -1803,12 +2159,17 @@ export async function configurePmsAdminDepositPlan(
     installments: PmsAdminDepositInstallment[];
   },
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can configure deposit plans.',
+  );
   if (!Number.isFinite(payload.totalAmount) || payload.totalAmount <= 0) {
     throw new Error('Enter a deposit total greater than zero.');
   }
   if (!['CASH', 'RAZORPAY'].includes(payload.collectionMethod)) {
     throw new Error('Choose CASH or RAZORPAY as the collection method.');
   }
+  const todayIso = getTodayIsoDate();
   if (
     !payload.installments.length ||
     payload.installments.some(
@@ -1821,6 +2182,9 @@ export async function configurePmsAdminDepositPlan(
     throw new Error(
       'Enter a positive amount and valid due date for every installment.',
     );
+  }
+  if (payload.installments.some(installment => installment.dueDate < todayIso)) {
+    throw new Error('Installment due dates must be today or in the future.');
   }
   const totalCents = Math.round(payload.totalAmount * 100);
   const installmentCents = payload.installments.reduce(
@@ -1846,40 +2210,23 @@ export async function recordPmsAdminCashCollection(
   entryId: Id,
   receiptReference: string,
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can record cash collections.',
+  );
   const reference = receiptReference.trim();
   if (!reference) throw new Error('Enter the cash receipt reference.');
   const id = requireId(entryId);
-  const candidateEndpoints = [
+  const response = await requestMutation(
+    'post',
     `/admin/tenant-payments/entries/${id}/cash-collected`,
-    `/tenant-payments/admin/entries/${id}/cash-collected`,
-    `/admin/tenant-rent/entries/${id}/cash-collected`,
-    `/admin/tenant-rent/${id}/cash-collected`,
-    `/admin/tenant-rent/${id}/paid`,
-    `/admin/tenant-payments/${id}/cash-collected`,
-  ];
-  let lastError: unknown;
-  for (const endpoint of candidateEndpoints) {
-    try {
-      const response = await requestMutation('post', endpoint, {
-        receiptReference: reference,
-      });
-      assertMutationSucceeded(
-        response,
-        'The cash collection could not be recorded.',
-      );
-      return response;
-    } catch (err) {
-      lastError = err;
-      if (
-        err instanceof ApiError &&
-        (err.status === 404 || err.status === 405)
-      ) {
-        continue;
-      }
-      throw err;
-    }
-  }
-  throw lastError ?? new ApiError('client', 'Cash collection endpoint unavailable.');
+    { receiptReference: reference },
+  );
+  assertMutationSucceeded(
+    response,
+    'The cash collection could not be recorded.',
+  );
+  return response;
 }
 
 export async function configurePmsAdminLeasePayment(
@@ -1893,6 +2240,10 @@ export async function configurePmsAdminLeasePayment(
     dueDate: string;
   },
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can configure lease payments.',
+  );
   if (!Number.isFinite(payload.amount) || payload.amount <= 0) {
     throw new Error('Enter a lease payment amount greater than zero.');
   }
@@ -1933,6 +2284,10 @@ export async function configurePmsAdminMonthlyRent(
     gracePeriodDays: number;
   },
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can configure monthly rent.',
+  );
   if (!Number.isFinite(payload.monthlyRent) || payload.monthlyRent <= 0) {
     throw new Error('Enter a monthly rent greater than zero.');
   }
@@ -1962,6 +2317,10 @@ export async function configurePmsAdminMonthlyRent(
 export async function generatePmsAdminCurrentMonthRent(
   applicationId: Id,
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can generate rent invoices.',
+  );
   const response = await requestMutation(
     'post',
     `/admin/tenant-rent/${requireId(applicationId)}/generate-current-month`,
@@ -1985,25 +2344,32 @@ export async function createPmsAdminDepositSettlement(
     settlementType: 'REFUND' | 'ADJUSTMENT';
     amount: number;
     reason: string;
-    referenceNumber: string;
+    referenceNumber?: string;
   },
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can record deposit settlements.',
+  );
   if (!['REFUND', 'ADJUSTMENT'].includes(payload.settlementType)) {
     throw new Error('Choose REFUND or ADJUSTMENT as the settlement type.');
   }
   if (!Number.isFinite(payload.amount) || payload.amount <= 0) {
     throw new Error('Enter a settlement amount greater than zero.');
   }
-  if (!payload.reason.trim() || !payload.referenceNumber.trim()) {
-    throw new Error('Enter a reason and reference number for the settlement.');
+  const trimmedReason = payload.reason.trim();
+  if (!trimmedReason) {
+    throw new Error('Enter a reason for the deposit settlement.');
   }
+  const trimmedRef = payload.referenceNumber?.trim();
   const response = await requestMutation(
     'post',
     `/admin/tenant-payments/${requireId(applicationId)}/deposit-settlement`,
     {
-      ...payload,
-      reason: payload.reason.trim(),
-      referenceNumber: payload.referenceNumber.trim(),
+      settlementType: payload.settlementType,
+      amount: payload.amount,
+      reason: trimmedReason,
+      ...(trimmedRef ? { referenceNumber: trimmedRef } : {}),
     },
   );
   assertMutationSucceeded(
@@ -2011,6 +2377,51 @@ export async function createPmsAdminDepositSettlement(
     'The deposit settlement could not be recorded.',
   );
   return response;
+}
+
+export async function getPmsAdminTenantPaymentHistory<T = unknown>(
+  applicationId: Id,
+): Promise<T[]> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can view payment history.',
+  );
+  const response = await apiGet<unknown>(
+    `/admin/tenant-payments/${requireId(applicationId)}/history`,
+  );
+  const data = unwrap(response);
+  if (Array.isArray(data)) {
+    return data as T[];
+  }
+  if (data && typeof data === 'object') {
+    const obj = data as Record<string, unknown>;
+    const combined: Record<string, unknown>[] = [];
+    const entryLists = [
+      { key: 'entries', category: 'PAYMENT_ENTRY' },
+      { key: 'paymentEntries', category: 'PAYMENT_ENTRY' },
+      { key: 'rentPayments', category: 'RENT_PAYMENT' },
+      { key: 'settlements', category: 'SETTLEMENT' },
+    ] as const;
+    let foundStructuredArray = false;
+    for (const { key, category } of entryLists) {
+      const val = obj[key];
+      if (Array.isArray(val)) {
+        foundStructuredArray = true;
+        for (const item of val) {
+          if (item && typeof item === 'object') {
+            combined.push({
+              historyCategory: category,
+              ...(item as Record<string, unknown>),
+            });
+          }
+        }
+      }
+    }
+    if (foundStructuredArray) {
+      return combined as T[];
+    }
+  }
+  return requiredList<T>(response, 'tenant payment history');
 }
 
 type PmsTenantMoveInPayload = {
@@ -2046,6 +2457,10 @@ export async function completePmsTenantMoveIn(
   applicationId: Id,
   payload: Record<string, unknown>,
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can complete move-in.',
+  );
   const moveInDate = String(
     payload.moveInDate ??
       payload.actualMoveInDate ??
@@ -2054,6 +2469,10 @@ export async function completePmsTenantMoveIn(
   const handoverNotes = String(
     payload.handoverNotes ?? 'Keys and access cards handed over to tenant.',
   ).trim();
+  const minimalBody = {
+    moveInDate,
+    handoverNotes,
+  };
   const requestBody = {
     moveInDate,
     handoverNotes,
@@ -2070,45 +2489,44 @@ export async function completePmsTenantMoveIn(
   };
 
   const id = requireId(applicationId);
-  const candidateEndpoints = [
-    `/admin/tenant-onboarding/${id}/move-in/complete`,
+  const primaryEndpoint = `/admin/tenant-onboarding/${id}/move-in/complete`;
+  const fallbackEndpoints = [
     `/tenant-onboarding/admin/${id}/complete-move-in`,
     `/admin/tenant-onboarding/${id}/complete-move-in`,
     `/admin/tenant-onboarding/${id}/handover/complete`,
   ];
 
+  const isRetryableNotFound = (err: unknown): boolean =>
+    err instanceof ApiError && (err.status === 404 || err.status === 405);
+
   let lastError: unknown;
-  for (const endpoint of candidateEndpoints) {
-    try {
-      const response = await requestMutation('post', endpoint, requestBody);
-      assertMutationSucceeded(
-        response,
-        'Tenant move-in could not be completed.',
-      );
-      propertyOccupancyStore.markOnboardingMoveInCompleted(id);
-      return response;
-    } catch (err) {
-      lastError = err;
-      if (err instanceof ApiError && err.status === 409) {
-        throw err;
-      }
-      if (
-        err instanceof ApiError &&
-        (err.status === 404 || err.status === 405)
-      ) {
-        continue;
-      }
+
+  // 1. Primary Postman-specified endpoint & payload: { moveInDate, handoverNotes }
+  try {
+    const response = await requestMutation('post', primaryEndpoint, minimalBody);
+    assertMutationSucceeded(
+      response,
+      'Tenant move-in could not be completed.',
+    );
+    propertyOccupancyStore.markOnboardingMoveInCompleted(id);
+    return response;
+  } catch (err) {
+    lastError = err;
+    if (!isRetryableNotFound(err)) {
       throw err;
     }
   }
 
-  // Also try simpler body with just moveInDate and handoverNotes
-  for (const endpoint of candidateEndpoints.slice(0, 2)) {
+  // 2. Fallback to extended payload / legacy endpoints only when primary route returns 404/405
+  const fallbackAttempts: Array<{ endpoint: string; body: Record<string, unknown> }> = [
+    { endpoint: primaryEndpoint, body: requestBody },
+    ...fallbackEndpoints.map(endpoint => ({ endpoint, body: requestBody })),
+    ...fallbackEndpoints.map(endpoint => ({ endpoint, body: minimalBody })),
+  ];
+
+  for (const attempt of fallbackAttempts) {
     try {
-      const response = await requestMutation('post', endpoint, {
-        moveInDate,
-        handoverNotes,
-      });
+      const response = await requestMutation('post', attempt.endpoint, attempt.body);
       assertMutationSucceeded(
         response,
         'Tenant move-in could not be completed.',
@@ -2117,20 +2535,21 @@ export async function completePmsTenantMoveIn(
       return response;
     } catch (err) {
       lastError = err;
-      if (err instanceof ApiError && err.status === 409) {
+      if (!isRetryableNotFound(err)) {
         throw err;
       }
-      if (
-        err instanceof ApiError &&
-        (err.status === 404 || err.status === 405)
-      ) {
-        continue;
-      }
-      throw err;
     }
   }
 
   throw lastError ?? new ApiError('client', 'The backend did not confirm move-in completion.');
+}
+
+function getTodayIsoDate(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 function isValidIsoDate(value: string): boolean {
@@ -2161,15 +2580,40 @@ function requireObject(value: unknown, label: string): Record<string, unknown> {
 export async function getPmsTenantApplicationAudit(
   applicationId: Id,
 ): Promise<unknown[]> {
-  return requestList(
-    `/tenant-applications/admin/${requireId(applicationId)}/audit`,
-    'tenant application audit history',
-  );
+  const key = requireId(applicationId);
+  try {
+    return await requestList(
+      `/tenant-applications/admin/${key}/audit`,
+      'tenant application audit history',
+    );
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      try {
+        return await requestList(
+          `/admin/tenant-applications/${key}/audit`,
+          'tenant application audit history',
+        );
+      } catch (fallbackError) {
+        if (fallbackError instanceof ApiError && fallbackError.status === 404) {
+          return requestList(
+            `/tenant-applications/admin/${key}/history`,
+            'tenant application audit history',
+          );
+        }
+        throw fallbackError;
+      }
+    }
+    throw error;
+  }
 }
 
 export async function getPmsTenantInvitation(
   invitationId: Id,
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN'],
+    'Only administrators and PMS admins can view tenant invitation details.',
+  );
   return unwrap(
     await apiGet<unknown>(
       `/tenant-application-invitations/${requireId(invitationId)}`,
@@ -2180,15 +2624,19 @@ export async function getPmsTenantInvitation(
 export async function reviewPmsAdminKycDocument(
   documentId: Id,
   payload: {
-    documentStatus: 'ACCEPTED' | 'REJECTED' | 'CORRECTION_REQUIRED';
-    status?: 'ACCEPTED' | 'REJECTED' | 'CORRECTION_REQUIRED';
-    decision?: 'ACCEPTED' | 'REJECTED' | 'CORRECTION_REQUIRED';
+    documentStatus: 'ACCEPTED' | 'REJECTED' | 'RESUBMISSION_REQUIRED';
+    status?: 'ACCEPTED' | 'REJECTED' | 'RESUBMISSION_REQUIRED';
+    decision?: 'ACCEPTED' | 'REJECTED' | 'RESUBMISSION_REQUIRED';
     reviewReason?: string;
     reviewNote?: string;
     remarks?: string;
     documentType?: string;
   },
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can review KYC documents.',
+  );
   const status =
     payload.documentStatus || payload.status || payload.decision || 'ACCEPTED';
   let reason = (
@@ -2211,9 +2659,9 @@ export async function reviewPmsAdminKycDocument(
     }
   }
 
-  if ((status === 'REJECTED' || status === 'CORRECTION_REQUIRED') && !reason) {
+  if ((status === 'REJECTED' || status === 'RESUBMISSION_REQUIRED') && !reason) {
     throw new Error(
-      'A reason is required when rejecting a KYC document or requesting a correction.',
+      'A reason is required when rejecting a KYC document or requesting resubmission.',
     );
   }
   // Always provide a default reason so backends that require a non-blank reviewReason succeed
@@ -2264,6 +2712,10 @@ export async function requestPmsAdminKyc(
   applicationId: Id,
   payload: { documentTypes: string[]; message?: string },
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can request KYC documents.',
+  );
   const documentTypes = payload.documentTypes.map(type => type.trim());
   if (!documentTypes.length || documentTypes.some(type => !type)) {
     throw new Error(
@@ -2304,8 +2756,12 @@ export async function createPmsTenantInvitation(payload: {
   propertyType: 'RENT' | 'LEASE';
   propertyId: Id;
   propertyVisitBookingId?: Id;
-  invitationSource?: 'ADMIN_EXISTING_USER' | 'ADMIN_NEW_USER';
+  invitationSource?: 'FEEDBACK' | 'ADMIN_EXISTING_USER' | 'ADMIN_NEW_USER';
 }): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN'],
+    'Only administrators and PMS admins can send tenant invitations.',
+  );
   if (
     !payload.recipientName.trim() ||
     !payload.recipientEmail.trim() ||
@@ -2318,6 +2774,17 @@ export async function createPmsTenantInvitation(payload: {
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.recipientEmail.trim())) {
     throw new Error('Enter a valid recipient email address.');
+  }
+  const normalizedMobile = payload.recipientMobile.trim().replace(/[\s()-]/g, '');
+  if (!/^\+[1-9]\d{7,14}$/.test(normalizedMobile)) {
+    throw new Error('Enter a valid E.164 mobile number with country code (e.g. +919876543210).');
+  }
+  if (payload.propertyType !== 'RENT' && payload.propertyType !== 'LEASE') {
+    throw new Error('Choose RENT or LEASE as the property type.');
+  }
+  const source = payload.invitationSource || 'ADMIN_EXISTING_USER';
+  if (!['FEEDBACK', 'ADMIN_EXISTING_USER', 'ADMIN_NEW_USER'].includes(source)) {
+    throw new Error('Choose a valid invitation source.');
   }
   const propertyId = Number(payload.propertyId);
   if (!Number.isSafeInteger(propertyId) || propertyId <= 0) {
@@ -2336,9 +2803,9 @@ export async function createPmsTenantInvitation(payload: {
       ...payload,
       recipientName: payload.recipientName.trim(),
       recipientEmail: payload.recipientEmail.trim(),
-      recipientMobile: payload.recipientMobile.trim(),
+      recipientMobile: normalizedMobile,
       propertyId,
-      invitationSource: payload.invitationSource || 'ADMIN_EXISTING_USER',
+      invitationSource: source,
       propertyVisitBookingId: payload.propertyVisitBookingId
         ? Number(payload.propertyVisitBookingId)
         : null,
@@ -2359,6 +2826,10 @@ export async function reviewPmsTenantAgreement(
     remarks?: string;
   },
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can review tenant agreements.',
+  );
   if (
     (payload.decision === 'REJECTED' ||
       payload.decision === 'CORRECTION_REQUIRED') &&
@@ -2389,6 +2860,23 @@ export async function getPmsTenantAgreementHistory(
   );
 }
 
+export async function downloadPmsTenantAgreementDocument(
+  onboardingId: Id,
+  agreementId: Id,
+  fileName?: string,
+  mimeType?: string,
+): Promise<string> {
+  const onboarding = requireId(onboardingId);
+  const agreement = requireId(agreementId);
+  const name = fileName || `agreement-${agreement}.pdf`;
+  const type = mimeType || 'application/pdf';
+  return downloadAuthenticatedFile(
+    `/admin/tenant-onboarding/${onboarding}/agreements/${agreement}/document`,
+    name,
+    type,
+  );
+}
+
 export async function downloadPmsTenantAgreementUserDocument(
   onboardingId: Id,
   agreementId: Id,
@@ -2403,6 +2891,83 @@ export async function downloadPmsTenantAgreementUserDocument(
     `/admin/tenant-onboarding/${onboarding}/agreements/${agreement}/user-document`,
     name,
     type,
+  );
+}
+
+export async function getComplianceAgreements(
+  onboardingId?: Id,
+): Promise<unknown[]> {
+  requirePmsRole(
+    ['COMPANY_COMPLIANCE_OFFICER', 'ADMIN', 'PMS_ADMIN'],
+    'Only compliance officers and administrators can view compliance agreements.',
+  );
+  if (onboardingId !== undefined && String(onboardingId).trim() !== '') {
+    const key = requireId(onboardingId);
+    try {
+      return await requestList(
+        `/admin/tenant-agreements/compliance/onboarding/${key}`,
+        'compliance agreements',
+      );
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 404) throw error;
+      return requestList(
+        '/admin/tenant-agreements/compliance',
+        'compliance agreements',
+        { onboardingId: Number(onboardingId) || onboardingId },
+      );
+    }
+  }
+  return requestList(
+    '/admin/tenant-agreements/compliance',
+    'compliance agreements',
+  );
+}
+
+export async function downloadComplianceAgreementDocument(
+  agreementId: Id,
+  fileName?: string,
+  mimeType?: string,
+): Promise<string> {
+  requirePmsRole(
+    ['COMPANY_COMPLIANCE_OFFICER', 'ADMIN', 'PMS_ADMIN'],
+    'Compliance access is required to download this agreement.',
+  );
+  const agreement = requireId(agreementId);
+  return downloadAuthenticatedFile(
+    `/admin/tenant-agreements/compliance/${agreement}/document`,
+    fileName || `compliance-agreement-${agreement}.pdf`,
+    mimeType || 'application/pdf',
+  );
+}
+
+export async function downloadComplianceAgreementUserDocument(
+  agreementId: Id,
+  fileName?: string,
+  mimeType?: string,
+): Promise<string> {
+  requirePmsRole(
+    ['COMPANY_COMPLIANCE_OFFICER', 'ADMIN', 'PMS_ADMIN'],
+    'Compliance access is required to download this agreement.',
+  );
+  const agreement = requireId(agreementId);
+  return downloadAuthenticatedFile(
+    `/admin/tenant-agreements/compliance/${agreement}/user-document`,
+    fileName || `compliance-user-agreement-${agreement}.pdf`,
+    mimeType || 'application/pdf',
+  );
+}
+
+export async function getComplianceAgreementHistory(
+  agreementId: Id,
+): Promise<unknown[]> {
+  requirePmsRole(
+    ['COMPANY_COMPLIANCE_OFFICER', 'ADMIN', 'PMS_ADMIN'],
+    'Compliance access is required to view agreement history.',
+  );
+  const agreement = requireId(agreementId);
+  return requestList(
+    `/admin/tenant-agreements/compliance/${agreement}/history`,
+    'compliance agreement history',
   );
 }
 
@@ -2422,6 +2987,10 @@ export async function savePmsTenantAgreement(
   agreementId?: Id,
   queryParams?: Record<string, string>,
 ): Promise<unknown> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can create or update agreements.',
+  );
   const onboarding = requireId(onboardingId);
   const agreement = agreementId ? requireId(agreementId) : undefined;
   const method = agreement ? 'put' : 'post';
@@ -2459,7 +3028,7 @@ export async function savePmsTenantAgreement(
     params,
     data: payload,
     timeout: ENV.UPLOAD_TIMEOUT_MS,
-    ...(headers ? { headers } : {}),
+    ...(headers ? { headers, transformRequest: (data: unknown) => data } : {}),
   });
   return unwrap(response.data);
 }
@@ -2468,6 +3037,10 @@ export async function deletePmsTenantAgreement(
   onboardingId: Id,
   agreementId: Id,
 ): Promise<void> {
+  requirePmsRole(
+    ['ADMIN', 'PMS_ADMIN', 'STAFF'],
+    'Only authorized PMS staff or administrators can delete agreements.',
+  );
   const onboarding = requireId(onboardingId);
   const agreement = requireId(agreementId);
   await http.delete(
@@ -2485,15 +3058,17 @@ export async function uploadPmsAdminPropertyMedia(
   const key = requireId(propertyId);
   const form = new FormData();
   if (module === 'properties') {
-    const field = ENV.PROPERTY_MEDIA_UPLOAD_FIELD;
-    if (!field)
-      throw new ApiError('config', 'Property media upload is not configured.');
-    form.append(field, {
+    form.append('file', {
       uri: file.uri,
       name: file.name,
       type: file.type,
     } as unknown as Blob);
-    form.append('section', section);
+    form.append(
+      'mediaType',
+      file.type.startsWith('video/') ? 'VIDEO' : 'IMAGE',
+    );
+    form.append('displayOrder', String(options.displayOrder ?? 0));
+    form.append('isPrimary', String(options.isPrimary ?? false));
   } else {
     form.append('file', {
       uri: file.uri,
@@ -2509,12 +3084,13 @@ export async function uploadPmsAdminPropertyMedia(
   }
   const endpoint =
     module === 'properties'
-      ? `/properties/${key}/media`
+      ? `/admin/properties/${key}/upload-media`
       : module === 'rent'
       ? `/admin/rent/${key}/upload-media`
       : `/admin/lease/${key}/upload-media`;
   const response = await http.post<unknown>(endpoint, form, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    transformRequest: (data: unknown) => data,
     timeout: ENV.UPLOAD_TIMEOUT_MS,
   });
   return unwrap(response.data);
@@ -2553,6 +3129,7 @@ export async function uploadPmsAdminContentMedia(
   try {
     const response = await http.post<unknown>(endpoint, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      transformRequest: (data: unknown) => data,
       timeout: ENV.UPLOAD_TIMEOUT_MS,
     });
     return unwrap(response.data);
@@ -2565,6 +3142,7 @@ export async function uploadPmsAdminContentMedia(
       throw error;
     const response = await http.post<unknown>(`/projects/${key}/images`, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      transformRequest: (data: unknown) => data,
       timeout: ENV.UPLOAD_TIMEOUT_MS,
     });
     return unwrap(response.data);

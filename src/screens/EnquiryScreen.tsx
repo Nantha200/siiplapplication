@@ -186,7 +186,7 @@ export function EnquiryScreen() {
             Enquiry Received!
           </AppText>
           <AppText color={colors.body} align="center" style={styles.successSub}>
-            Thank you for reaching out to Santhosh Infinity Infra. Our real estate and engineering team has received your inquiry and will contact you within 24 business hours.
+            Thank you for reaching out to InfoNest. Our real estate and engineering team has received your inquiry and will contact you within 24 business hours.
           </AppText>
           <View style={styles.summaryPill}>
             <AppText variant="caption" color={colors.muted}>

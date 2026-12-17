@@ -6,11 +6,13 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { AppText } from '../components/AppText';
 import { Icon } from '../components/Icon';
+import { RoleGuard } from '../components/RoleGuard';
 import {
   acknowledgeCustomerActivity,
   getCustomerActivityEvents,
@@ -139,9 +141,17 @@ function getLastActivityTime(
   );
 }
 
-function StatCard({ label, value }: { label: string; value: number }) {
+function StatCard({
+  label,
+  value,
+  width,
+}: {
+  label: string;
+  value: number;
+  width: number | `${number}%`;
+}) {
   return (
-    <View style={styles.statCard}>
+    <View style={[styles.statCard, { width }]}>
       <AppText style={styles.statValue}>{value}</AppText>
       <AppText style={styles.statLabel} numberOfLines={1}>
         {label}
@@ -151,6 +161,16 @@ function StatCard({ label, value }: { label: string; value: number }) {
 }
 
 export function AdminCustomerViewingTrackerScreen() {
+  return (
+    <RoleGuard screenName="AdminCustomerViewingTracker">
+      <AdminCustomerViewingTrackerContent />
+    </RoleGuard>
+  );
+}
+
+function AdminCustomerViewingTrackerContent() {
+  const { width: screenWidth } = useWindowDimensions();
+  const isMobile = screenWidth < 600;
   const [activeTab, setActiveTab] =
     useState<CustomerActivityTab>('PROPERTY_VIEWING');
   const [activities, setActivities] = useState<CustomerActivity[]>([]);
@@ -289,7 +309,10 @@ export function AdminCustomerViewingTrackerScreen() {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        isMobile && styles.contentMobile,
+      ]}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -299,7 +322,7 @@ export function AdminCustomerViewingTrackerScreen() {
         />
       }
     >
-      <View style={styles.header}>
+      <View style={[styles.header, isMobile && styles.headerMobile]}>
         <View style={styles.headerIcon}>
           <Icon name="eye" size={21} color={pmsAdminColors.primary} />
         </View>
@@ -324,39 +347,90 @@ export function AdminCustomerViewingTrackerScreen() {
         </Pressable>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.tabScroll}
-      >
-        <View style={styles.tabs}>
+      <View style={[styles.filterSection, isMobile && styles.filterSectionMobile]}>
+        {isMobile ? (
+          <View style={styles.filterHeaderMobile}>
+            <AppText style={styles.filterTitle}>Activity filter</AppText>
+            <View style={styles.filterSummary}>
+              <View style={styles.newBadge}>
+                <Icon name="bell" size={12} color="#DC2626" />
+                <AppText style={styles.newBadgeText}>
+                  {unacknowledgedCount} New
+                </AppText>
+              </View>
+              <AppText style={styles.recordCount}>
+                {activities.length} records loaded
+              </AppText>
+            </View>
+          </View>
+        ) : null}
+        <View
+          style={[
+            styles.tabs,
+            isMobile && styles.tabsMobile,
+            !isMobile && styles.tabsDesktop,
+          ]}
+        >
           {ACTIVITY_TABS.map(tab => (
             <Pressable
               key={tab.id}
               onPress={() => selectTab(tab.id)}
-              style={[styles.tab, activeTab === tab.id && styles.tabActive]}
+              style={[
+                styles.tab,
+                isMobile && styles.tabMobile,
+                activeTab === tab.id && styles.tabActive,
+              ]}
               accessibilityRole="tab"
               accessibilityState={{ selected: activeTab === tab.id }}
             >
+              <Icon
+                name={
+                  tab.id === 'PROPERTY_VIEWING'
+                    ? 'eye'
+                    : tab.id === 'SEARCH'
+                    ? 'search'
+                    : 'calendar'
+                }
+                size={15}
+                color={activeTab === tab.id ? '#FFFFFF' : pmsAdminColors.primary}
+              />
               <AppText
                 style={[
                   styles.tabText,
                   activeTab === tab.id && styles.tabTextActive,
                 ]}
+                numberOfLines={1}
               >
                 {tab.label}
               </AppText>
             </Pressable>
           ))}
         </View>
-      </ScrollView>
+        {!isMobile ? (
+          <View style={styles.filterSummary}>
+            <View style={styles.newBadge}>
+              <Icon name="bell" size={12} color="#DC2626" />
+              <AppText style={styles.newBadgeText}>
+                {unacknowledgedCount} New
+              </AppText>
+            </View>
+            <AppText style={styles.recordCount}>
+              {activities.length} records loaded
+            </AppText>
+          </View>
+        ) : null}
+      </View>
 
-      <View style={styles.statGrid}>
-        <StatCard label="Total activities" value={totalActivities} />
-        <StatCard label="Unique customers" value={stats.uniqueCustomers} />
-        <StatCard label="Live sessions" value={stats.liveCount} />
-        <StatCard label="Inactive sessions" value={stats.inactiveCount} />
-        <StatCard label="Unacknowledged" value={unacknowledgedCount} />
+      <View
+        style={[
+          styles.statGrid,
+          isMobile && styles.statGridMobile,
+        ]}
+      >
+        <StatCard label="Total activities" value={totalActivities} width={isMobile ? '48.5%' : '24%'} />
+        <StatCard label="Unique customers" value={stats.uniqueCustomers} width={isMobile ? '48.5%' : '24%'} />
+        <StatCard label="Live sessions" value={stats.liveCount} width={isMobile ? '48.5%' : '24%'} />
+        <StatCard label="Inactive sessions" value={stats.inactiveCount} width={isMobile ? '48.5%' : '24%'} />
       </View>
       <AppText style={styles.note}>{propertyStatsOnFirstPageNote}</AppText>
 
@@ -433,7 +507,12 @@ export function AdminCustomerViewingTrackerScreen() {
                   Last active:{' '}
                   {formatDate(getLastActivityTime(activity, activeTab))}
                 </AppText>
-                <View style={styles.activityFooter}>
+                <View
+                  style={[
+                    styles.activityFooter,
+                    isMobile && styles.activityFooterMobile,
+                  ]}
+                >
                   <AppText
                     style={[
                       styles.ackStatus,
@@ -442,7 +521,12 @@ export function AdminCustomerViewingTrackerScreen() {
                   >
                     {acknowledged ? 'Acknowledged' : 'New activity'}
                   </AppText>
-                  <View style={styles.actions}>
+                  <View
+                    style={[
+                      styles.actions,
+                      isMobile && styles.actionsMobile,
+                    ]}
+                  >
                     <Pressable
                       onPress={() => void openActivity(activity)}
                       style={styles.detailsButton}
@@ -725,6 +809,7 @@ function SearchFilters({ rawFilters }: { rawFilters: unknown }) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8FAFC' },
   content: { padding: 14, paddingBottom: 32, gap: 12 },
+  contentMobile: { paddingHorizontal: 10, paddingTop: 10, paddingBottom: 24, gap: 9 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -735,6 +820,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     backgroundColor: '#FFFFFF',
   },
+  headerMobile: { padding: 10, gap: 8 },
   headerIcon: {
     width: 40,
     height: 40,
@@ -755,17 +841,76 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   pressed: { opacity: 0.75 },
-  tabScroll: { flexGrow: 0 },
+  filterSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  filterSectionMobile: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 8,
+  },
+  filterHeaderMobile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  filterTitle: {
+    color: '#334155',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  filterSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  newBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 28,
+    paddingHorizontal: 9,
+    borderRadius: 20,
+    backgroundColor: '#FFE4E6',
+  },
+  newBadgeText: {
+    color: '#DC2626',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  recordCount: {
+    color: '#64748B',
+    fontSize: 11,
+  },
   tabs: { flexDirection: 'row', gap: 8 },
+  tabsMobile: {
+    width: '100%',
+    gap: 6,
+  },
+  tabsDesktop: {
+    flex: 1,
+  },
   tab: {
     minHeight: 38,
     paddingHorizontal: 13,
+    flexDirection: 'row',
+    gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#E2E8F0',
     borderRadius: 20,
     backgroundColor: '#FFFFFF',
+  },
+  tabMobile: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    borderRadius: 10,
+    paddingHorizontal: 6,
   },
   tabActive: {
     backgroundColor: pmsAdminColors.primary,
@@ -774,8 +919,8 @@ const styles = StyleSheet.create({
   tabText: { color: '#475569', fontSize: 12, fontWeight: '600' },
   tabTextActive: { color: '#FFFFFF' },
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  statGridMobile: { rowGap: 8 },
   statCard: {
-    width: '31.5%',
     minHeight: 72,
     justifyContent: 'center',
     padding: 10,
@@ -812,10 +957,10 @@ const styles = StyleSheet.create({
   activitySubtitle: { color: '#475569', fontSize: 12, lineHeight: 17 },
   timestamp: { color: '#64748B', fontSize: 11 },
   statusBadge: { borderRadius: 12, paddingHorizontal: 8, paddingVertical: 4 },
-  liveBadge: { backgroundColor: '#DCFCE7' },
+  liveBadge: { backgroundColor: '#FDF2F2' },
   inactiveBadge: { backgroundColor: '#F1F5F9' },
   statusText: { fontSize: 9, fontWeight: '800' },
-  liveText: { color: '#15803D' },
+  liveText: { color: '#940106' },
   inactiveText: { color: '#64748B' },
   activityFooter: {
     flexDirection: 'row',
@@ -825,10 +970,17 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 2,
   },
+  activityFooterMobile: {
+    alignItems: 'stretch',
+  },
   ackStatus: { fontSize: 11, fontWeight: '700' },
-  acknowledged: { color: '#15803D' },
+  acknowledged: { color: '#940106' },
   newActivity: { color: '#B45309' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  actionsMobile: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
   detailsButton: {
     minHeight: 34,
     justifyContent: 'center',

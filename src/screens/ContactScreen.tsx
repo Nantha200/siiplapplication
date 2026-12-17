@@ -36,13 +36,13 @@ export function ContactScreen() {
     openUrl(
       whatsappUrl(
         phone,
-        'Hello Santhosh Infinity Infra team, I would like to enquire about your properties and services.',
+        'Hello InfoNest team, I would like to enquire about your properties and services.',
       ),
     );
   };
 
   const handleEmail = (email: string = VERIFIED_EMAIL) => {
-    Linking.openURL(`mailto:${email}?subject=${encodeURIComponent('SIIPL Property & Client Assistance')}`).catch(() => { });
+    Linking.openURL(`mailto:${email}?subject=${encodeURIComponent('InfoNest Property & Client Assistance')}`).catch(() => { });
   };
 
   return (
@@ -121,7 +121,7 @@ export function ContactScreen() {
                 onPress={() => handleWhatsApp()}
                 accessibilityRole="button"
                 accessibilityLabel="WhatsApp Chat">
-                <View style={[styles.channelIconWrap, { backgroundColor: '#DCFCE7' }]}>
+                <View style={[styles.channelIconWrap, { backgroundColor: '#FDF2F2' }]}>
                   <Icon name="whatsapp" size={18} color={colors.success} />
                 </View>
                 <AppText variant="label" color={colors.ink} style={styles.channelLabel}>
@@ -357,7 +357,7 @@ export function ContactScreen() {
                       style={styles.socialPill}
                       onPress={() => openUrl(s.href)}
                       accessibilityRole="button"
-                      accessibilityLabel={`Visit SIIPL on ${s.label}`}>
+                      accessibilityLabel={`Visit InfoNest on ${s.label}`}>
                       <Icon name={iconName} size={15} color={s.color || colors.ink} />
                       <AppText variant="caption" color={colors.ink} style={styles.socialPillText}>
                         {s.label}
@@ -412,7 +412,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#4ADE80',
+    backgroundColor: '#F5C2C4',
   },
   badgeText: {
     fontSize: 9,

@@ -1,11 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AppState,
   FlatList,
   Pressable,
   RefreshControl,
   StyleSheet,
   View,
 } from 'react-native';
+import {
+  endCustomerSearch,
+  heartbeatCustomerSearch,
+  startCustomerSearch,
+  submitCustomerSearch,
+  updateCustomerSearch,
+} from '../api/customerActivity';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { getProperties } from '../api/properties';
@@ -24,7 +32,48 @@ const TYPES = ['All', 'PLOT', 'HOUSE', 'APARTMENT'];
 export function BuyListingsScreen() {
   const nav = useNavigation<Nav>();
   const [selectedType, setSelectedType] = useState('All');
+  const searchSessionRef = useRef<number | string | null>(null);
   const { data: properties, loading, error, reload } = useAsync<Property[]>(getProperties, []);
+
+  useEffect(() => {
+    let active = true;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+
+    const startSearch = async () => {
+      try {
+        const sessionId = await startCustomerSearch({
+          searchType: 'PROPERTY_LISTINGS',
+          listingType: 'BUY',
+          criteria: { propertyType: 'All' },
+        });
+        if (!active) {
+          await endCustomerSearch(sessionId);
+          return;
+        }
+        searchSessionRef.current = sessionId;
+      } catch {
+        // Search tracking must not block browsing.
+      }
+    };
+
+    void startSearch();
+    heartbeat = setInterval(() => {
+      const sessionId = searchSessionRef.current;
+      if (AppState.currentState === 'active' && sessionId != null) {
+        void heartbeatCustomerSearch(sessionId).catch(() => {});
+      }
+    }, 30000);
+
+    return () => {
+      active = false;
+      if (heartbeat) clearInterval(heartbeat);
+      const sessionId = searchSessionRef.current;
+      if (sessionId != null) {
+        void endCustomerSearch(sessionId).catch(() => {});
+        searchSessionRef.current = null;
+      }
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     if (!properties) return [];
@@ -64,7 +113,15 @@ export function BuyListingsScreen() {
             return (
               <Pressable
                 key={type}
-                onPress={() => setSelectedType(type)}
+                onPress={() => {
+                  setSelectedType(type);
+                  const sessionId = searchSessionRef.current;
+                  if (sessionId == null) return;
+                  const criteria = { propertyType: type };
+                  void updateCustomerSearch(sessionId, criteria)
+                    .then(() => submitCustomerSearch(sessionId, { criteria }))
+                    .catch(() => {});
+                }}
                 style={[styles.chip, active && styles.chipActive]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}>

@@ -36,8 +36,16 @@ http.interceptors.response.use(
     if (apiError.kind === 'network' || apiError.kind === 'timeout') {
       networkManager.setOffline();
     }
+    const reqUrl = String(error?.config?.url ?? '');
+    const isAuthRequest =
+      reqUrl.includes('/auth/') ||
+      reqUrl.includes('/login') ||
+      reqUrl.includes('/register');
+    if (apiError.status === 401 && !isAuthRequest && sessionStore.isAuthenticated()) {
+      sessionStore.clearSession();
+    }
     logger.debug(
-      `${error?.config?.method?.toUpperCase?.() ?? 'REQ'} ${error?.config?.url ?? ''} failed: ${apiError.kind}${
+      `${error?.config?.method?.toUpperCase?.() ?? 'REQ'} ${reqUrl} failed: ${apiError.kind}${
         apiError.status ? ` ${apiError.status}` : ''
       }`,
     );
@@ -97,7 +105,32 @@ export function extractList<T>(data: unknown): T[] {
     if (Array.isArray(node)) return node as T[];
 
     const record = node as Record<string, unknown>;
-    const keys = ['data', 'content', 'items', 'records', 'results', 'media', 'properties', 'applications', 'invitations', 'users', 'pmsUsers', 'onboardingRecords'];
+    const keys = [
+      'data',
+      'content',
+      'items',
+      'records',
+      'results',
+      'history',
+      'paidHistory',
+      'payments',
+      'rentPayments',
+      'overduePayments',
+      'audit',
+      'audits',
+      'auditLogs',
+      'logs',
+      'timeline',
+      'events',
+      'activities',
+      'media',
+      'properties',
+      'applications',
+      'invitations',
+      'users',
+      'pmsUsers',
+      'onboardingRecords',
+    ];
     for (const key of keys) {
       const candidate = record[key];
       if (Array.isArray(candidate)) return candidate as T[];

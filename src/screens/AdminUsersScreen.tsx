@@ -18,6 +18,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from '../components/AppText';
 import { Icon } from '../components/Icon';
+import { RoleGuard } from '../components/RoleGuard';
 import { pmsAdminColors } from '../theme/pmsAdminColors';
 import { getAdminUsers, type AdminRegisteredUser } from '../api/pmsAdmin';
 import { toApiError } from '../api/errors';
@@ -37,6 +38,14 @@ export function isAccountPendingVerification(
 }
 
 export function AdminUsersScreen() {
+  return (
+    <RoleGuard screenName="AdminUsers">
+      <AdminUsersContent />
+    </RoleGuard>
+  );
+}
+
+function AdminUsersContent() {
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
 
@@ -697,11 +706,11 @@ const styles = StyleSheet.create({
   /* Header Card */
   headerCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    padding: 14,
-    marginBottom: 12,
+    padding: 16,
+    marginBottom: 14,
   },
   headerTopRow: {
     flexDirection: 'row',
@@ -716,9 +725,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   headerIconWrapper: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     backgroundColor: '#FCE7F3',
     justifyContent: 'center',
     alignItems: 'center',
@@ -733,8 +742,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   screenTitle: {
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 19,
+    fontWeight: '800',
     color: '#0F172A',
   },
   managementBadge: {
@@ -742,7 +751,7 @@ const styles = StyleSheet.create({
     borderColor: '#FBCFE8',
     borderWidth: 1,
     borderRadius: 12,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 2,
   },
   managementBadgeText: {
@@ -768,17 +777,17 @@ const styles = StyleSheet.create({
     gap: 5,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: '#FFFFFF',
+    borderRadius: 99,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    backgroundColor: '#F8FAFC',
   },
   refreshButtonPressed: {
     backgroundColor: '#F1F5F9',
   },
   refreshButtonText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     color: '#475569',
   },
 
@@ -1015,7 +1024,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#7a2e2e',
+    backgroundColor: '#17365D',
     justifyContent: 'center',
     alignItems: 'center',
     marginHorizontal: 8,

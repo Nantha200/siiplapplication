@@ -13,3 +13,5 @@ export * from './tenantAgreements';
 export * from './tenantInvitations';
 export * from './pmsAdmin';
 export * from './ownerContact';
+export * from './customerActivity';
+export * from './propertyReview';

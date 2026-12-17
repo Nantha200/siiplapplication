@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   AppState,
   Alert,
   Image,
+  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -10,6 +12,8 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { WebView } from 'react-native-webview';
+import ReactNativeBlobUtil from 'react-native-blob-util';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorCodes, isErrorWithCode, pick, types } from '@react-native-documents/picker';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -44,6 +48,7 @@ import {
   getTenantApplication,
   getTenantKycRequests,
   getTenantKycDocuments,
+  getTenantKycSummary,
   getTenantOnboarding,
   submitTenantApplication,
   uploadTenantKycDocument,
@@ -57,6 +62,7 @@ import {
   acceptTenantInvitation,
   acceptTenantInvitationByToken,
   getMyTenantInvitations,
+  validateTenantInvitationToken,
   type TenantApplicationInvitation,
 } from '../api/tenantInvitations';
 import {
@@ -85,17 +91,29 @@ import {
 import { colors, radius, shadow, spacing } from '../theme';
 import {
   getTenantRentPayments,
+  getTenantOnboardingRentPayments,
   acknowledgeTenantKeyHandover,
   getTenantOnboardingTimeline,
   getTenantKeyHandovers,
-  getTenantPayments,
+  getTenantPaymentsSummary,
+  createTenantRazorpayOrder,
+  verifyTenantPayment,
+  createTenantRentRazorpayOrder,
+  verifyTenantRentPayment,
   getTenantMoveInStage,
   getTenantLeaseDetails,
   getTenantPaymentHistory,
   type TenantOnboardingTimeline,
   type TenantKeyHandover,
   type TenantPayment,
+  type TenantPaymentsSummary,
+  type RazorpayOrderDetails,
 } from '../api/tenantWorkflow';
+import { getKycSummaryStatus } from '../utils/tenantKycWorkflow';
+import {
+  areActiveAgreementsAcknowledged,
+  getTenantAgreementStatus as extractTenantAgreementStatus,
+} from '../utils/tenantAgreementWorkflow';
 import { getTenantSafeDisplayFields } from '../utils/tenantSafeDisplay';
 import type { UserProfile } from '../types/auth';
 import type { RentProperty } from '../types/api';
@@ -113,21 +131,23 @@ type PortalSection =
   | 'VACATE'
   | 'PAYMENTS'
   | 'SETTINGS';
+type PortalView = 'OVERVIEW' | PortalSection;
 
-const PORTAL_SECTIONS: Array<{ id: PortalSection; title: string; icon: 'fileText' | 'inbox' | 'check' | 'calendar' | 'layers' | 'settings' }> = [
-  { id: 'APPLICATION', title: 'My Application', icon: 'fileText' },
-  { id: 'KYC', title: 'Documents / KYC', icon: 'inbox' },
-  { id: 'AGREEMENTS', title: 'Agreements', icon: 'check' },
-  { id: 'PAYMENTS', title: 'Payments', icon: 'calendar' },
-  { id: 'PROGRESS', title: 'Move-In & Keys', icon: 'layers' },
-  { id: 'SETTINGS', title: 'Settings', icon: 'settings' },
-];
-
-const KYC_DOCUMENT_TYPES: Array<{ value: TenantKycDocumentType; label: string }> = [
-  { value: 'IDENTITY', label: 'Identity' },
-  { value: 'ADDRESS_PROOF', label: 'Address proof' },
-  { value: 'INCOME_PROOF', label: 'Income proof' },
-  { value: 'EMPLOYMENT_PROOF', label: 'Employment proof' },
+const PORTAL_SECTIONS: Array<{
+  id: PortalSection;
+  title: string;
+  shortTitle: string;
+  icon: 'fileText' | 'inbox' | 'check' | 'calendar' | 'layers' | 'settings' | 'tool' | 'creditCard' | 'key' | 'send' | 'user';
+}> = [
+  { id: 'APPLICATION', title: 'My Application', shortTitle: 'Application', icon: 'fileText' },
+  { id: 'KYC', title: 'Documents / KYC', shortTitle: 'KYC Docs', icon: 'inbox' },
+  { id: 'AGREEMENTS', title: 'Agreements', shortTitle: 'Agreements', icon: 'check' },
+  { id: 'PAYMENTS', title: 'Payments & Rent', shortTitle: 'Payments', icon: 'creditCard' },
+  { id: 'PROGRESS', title: 'Move-In & Keys', shortTitle: 'Move-In', icon: 'key' },
+  { id: 'MAINTENANCE', title: 'Maintenance', shortTitle: 'Maintenance', icon: 'tool' },
+  { id: 'RENEWAL', title: 'Lease Renewal', shortTitle: 'Renewal', icon: 'calendar' },
+  { id: 'VACATE', title: 'Notice to Vacate', shortTitle: 'Vacate', icon: 'send' },
+  { id: 'SETTINGS', title: 'Account Settings', shortTitle: 'Account', icon: 'user' },
 ];
 
 function isRecord(value: unknown): value is DataRecord {
@@ -246,7 +266,9 @@ function RecordList({
         const reviewReason = getValue(record, ['reviewReason', 'reviewRemarks', 'remarks', 'reason']);
         const isAccepted = rawDocStatus === 'ACCEPTED' || rawDocStatus === 'VERIFIED';
         const isRejected = rawDocStatus === 'REJECTED';
-        const isCorrection = rawDocStatus === 'CORRECTION_REQUIRED';
+        const isCorrection =
+          rawDocStatus === 'CORRECTION_REQUIRED' ||
+          rawDocStatus === 'RESUBMISSION_REQUIRED';
 
         return (
           <View key={`${id ?? docType}-${index}`} style={styles.recordCard}>
@@ -262,13 +284,13 @@ function RecordList({
               {rawDocStatus ? (
                 <View style={[
                   styles.statusBadge,
-                  isAccepted ? { backgroundColor: '#DCFCE7', borderColor: '#BBF7D0', borderWidth: 1 } :
+                  isAccepted ? { backgroundColor: '#FDF2F2', borderColor: '#F5C2C4', borderWidth: 1 } :
                     isRejected ? { backgroundColor: '#FEE2E2', borderColor: '#FECACA', borderWidth: 1 } :
                       { backgroundColor: '#FEF3C7', borderColor: '#FDE68A', borderWidth: 1 }
                 ]}>
                   <AppText variant="caption" style={[
                     styles.statusText,
-                    { color: isAccepted ? '#15803D' : isRejected ? '#B91C1C' : '#B45309' }
+                    { color: isAccepted ? '#940106' : isRejected ? '#B91C1C' : '#B45309' }
                   ]}>
                     {humanizeKey(rawDocStatus)}
                   </AppText>
@@ -276,9 +298,9 @@ function RecordList({
               ) : null}
             </View>
             {reviewReason ? (
-              <View style={[styles.noticeBox, { backgroundColor: isAccepted ? '#F0FDF4' : '#FFF7ED', borderColor: isAccepted ? '#BBF7D0' : '#FED7AA', marginBottom: spacing.xs }]}>
-                <Icon name={isAccepted ? 'check' : 'alert'} size={14} color={isAccepted ? '#16A34A' : '#EA580C'} />
-                <AppText variant="caption" color={isAccepted ? '#14532D' : '#9A3412'} style={{ flex: 1, fontWeight: '600' }}>
+              <View style={[styles.noticeBox, { backgroundColor: isAccepted ? '#FDF2F2' : '#FFF7ED', borderColor: isAccepted ? '#F5C2C4' : '#FED7AA', marginBottom: spacing.xs }]}>
+                <Icon name={isAccepted ? 'check' : 'alert'} size={14} color={isAccepted ? '#940106' : '#EA580C'} />
+                <AppText variant="caption" color={isAccepted ? '#940106' : '#9A3412'} style={{ flex: 1, fontWeight: '600' }}>
                   {reviewReason}
                 </AppText>
               </View>
@@ -310,12 +332,92 @@ function RecordList({
   );
 }
 
+function safeDecodeToken(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function buildRazorpayCheckoutHtml(
+  order: RazorpayOrderDetails,
+  description: string,
+  customer?: UserProfile | null,
+): string {
+  const safeJson = (val: unknown) =>
+    JSON.stringify(val ?? '').replace(/</g, '\\u003c');
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #F8FAFC; display: flex; align-items: center; justify-content: center; height: 100vh; color: #0F172A; }
+    .box { text-align: center; padding: 24px; }
+  </style>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+</head>
+<body>
+  <div class="box">
+    <p style="font-weight:700;margin-bottom:8px;">Opening Razorpay Checkout...</p>
+    <p style="color:#64748B;font-size:14px;">Please wait while secure payment initializes.</p>
+  </div>
+  <script>
+    (function() {
+      var options = {
+        key: ${safeJson(order.keyId)},
+        amount: ${Math.round(Number(order.amount || 0))},
+        currency: ${safeJson(order.currency || 'INR')},
+        name: "Santhosh Infinity Infra",
+        description: ${safeJson(description)},
+        order_id: ${safeJson(order.orderId)},
+        prefill: {
+          name: ${safeJson(customer?.name || '')},
+          email: ${safeJson(customer?.email || '')},
+          contact: ${safeJson(customer?.phone || '')}
+        },
+        theme: { color: "#800020" },
+        handler: function(response) {
+          window.ReactNativeWebView.postMessage(JSON.stringify({
+            type: "SUCCESS",
+            razorpayOrderId: response.razorpay_order_id,
+            razorpayPaymentId: response.razorpay_payment_id,
+            razorpaySignature: response.razorpay_signature
+          }));
+        },
+        modal: {
+          ondismiss: function() {
+            window.ReactNativeWebView.postMessage(JSON.stringify({ type: "DISMISSED" }));
+          }
+        }
+      };
+      try {
+        var rzp = new Razorpay(options);
+        rzp.on("payment.failed", function(resp) {
+          window.ReactNativeWebView.postMessage(JSON.stringify({
+            type: "FAILED",
+            message: (resp && resp.error && resp.error.description) || "Payment failed."
+          }));
+        });
+        rzp.open();
+      } catch (e) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({
+          type: "FAILED",
+          message: (e && e.message) || "Unable to open Razorpay checkout."
+        }));
+      }
+    })();
+  </script>
+</body>
+</html>`;
+}
+
 export function MyTenancyScreen() {
   const insets = useSafeAreaInsets();
   const nav = useNavigation<Nav>();
   const route = useRoute<RouteProp<RootStackParamList, 'MyTenancy'>>();
   const [user, setUser] = useState<UserProfile | null>(() => sessionStore.getUser());
-  const [activeSection, setActiveSection] = useState<PortalSection>('APPLICATION');
+  const [activeSection, setActiveSection] = useState<PortalView>('OVERVIEW');
   const [applications, setApplications] = useState<DataRecord[]>([]);
   const [availableProperties, setAvailableProperties] = useState<RentProperty[]>([]);
   const [propertyVisits, setPropertyVisits] = useState<PropertyVisitBooking[]>([]);
@@ -324,9 +426,12 @@ export function MyTenancyScreen() {
   const [propertySearchLoading, setPropertySearchLoading] = useState(false);
   const [propertySearchLoaded, setPropertySearchLoaded] = useState(false);
   const [activeApplicationId, setActiveApplicationId] = useState<string | null>(null);
+  const activeApplicationIdRef = useRef<string | null>(null);
+  const selectSeqRef = useRef(0);
   const [application, setApplication] = useState<unknown>(null);
   const [onboarding, setOnboarding] = useState<unknown>(null);
   const [documents, setDocuments] = useState<unknown>(null);
+  const [kycSummary, setKycSummary] = useState<unknown>(null);
   const [kycRequests, setKycRequests] = useState<DataRecord[]>([]);
   const [agreements, setAgreements] = useState<unknown>(null);
   const [agreementStatuses, setAgreementStatuses] = useState<Record<string, unknown>>({});
@@ -334,15 +439,86 @@ export function MyTenancyScreen() {
   const [agreementLoading, setAgreementLoading] = useState(false);
   const [agreementActionId, setAgreementActionId] = useState<string | null>(null);
   const [tenantPayments, setTenantPayments] = useState<TenantPayment[]>([]);
+  const [paymentsSummary, setPaymentsSummary] = useState<TenantPaymentsSummary | null>(null);
   const [rentPayments, setRentPayments] = useState<DataRecord[]>([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [paymentError, setPaymentError] = useState('');
   const [paymentActionId, setPaymentActionId] = useState<string | null>(null);
+  const [razorpayCheckout, setRazorpayCheckout] = useState<{
+    mode: 'entry' | 'rent';
+    targetId: string;
+    order: RazorpayOrderDetails;
+    description: string;
+  } | null>(null);
+  const [pendingVerification, setPendingVerification] = useState<{
+    mode: 'entry' | 'rent';
+    targetId: string;
+    appId?: string | number;
+    description: string;
+    payload: {
+      razorpayOrderId: string;
+      razorpayPaymentId: string;
+      razorpaySignature: string;
+    };
+    errorMessage: string;
+  } | null>(null);
+  const pendingVerificationPath = `${ReactNativeBlobUtil.fs.dirs.DocumentDir}/pending_razorpay_verify.json`;
+
+  const persistPendingVerification = useCallback(
+    async (
+      next: {
+        mode: 'entry' | 'rent';
+        targetId: string;
+        appId?: string | number;
+        description: string;
+        payload: {
+          razorpayOrderId: string;
+          razorpayPaymentId: string;
+          razorpaySignature: string;
+        };
+        errorMessage: string;
+      } | null,
+    ) => {
+      setPendingVerification(next);
+      try {
+        if (next) {
+          await ReactNativeBlobUtil.fs.writeFile(pendingVerificationPath, JSON.stringify(next), 'utf8');
+        } else {
+          const exists = await ReactNativeBlobUtil.fs.exists(pendingVerificationPath);
+          if (exists) {
+            await ReactNativeBlobUtil.fs.unlink(pendingVerificationPath);
+          }
+        }
+      } catch {
+        // Ignore storage write errors
+      }
+    },
+    [pendingVerificationPath],
+  );
+
+  useEffect(() => {
+    let active = true;
+    ReactNativeBlobUtil.fs
+      .exists(pendingVerificationPath)
+      .then(async exists => {
+        if (!exists || !active) return;
+        const raw = await ReactNativeBlobUtil.fs.readFile(pendingVerificationPath, 'utf8');
+        const parsed = JSON.parse(raw);
+        if (active && parsed && parsed.targetId && parsed.payload?.razorpayPaymentId) {
+          setPendingVerification(parsed);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [pendingVerificationPath]);
 
   const [leaseDetails, setLeaseDetails] = useState<Record<string, unknown> | null>(null);
-  const [paymentHistory, setPaymentHistory] = useState<Record<string, unknown> | null>(null);
+  const [paymentHistory, setPaymentHistory] = useState<Record<string, unknown>[] | null>(null);
   const [moveInStage, setMoveInStage] = useState<Record<string, unknown> | null>(null);
   const [moveInStageLoading, setMoveInStageLoading] = useState(false);
+  const [moveInStageError, setMoveInStageError] = useState('');
   const [timeline, setTimeline] = useState<TenantOnboardingTimeline | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [timelineError, setTimelineError] = useState('');
@@ -362,6 +538,13 @@ export function MyTenancyScreen() {
   const [submittingApplication, setSubmittingApplication] = useState(false);
   const [invitations, setInvitations] = useState<TenantApplicationInvitation[]>([]);
   const [selectedInvitation, setSelectedInvitation] = useState<TenantApplicationInvitation | null>(null);
+  const [validatedTokenPreview, setValidatedTokenPreview] = useState<{
+    token: string;
+    invitation?: TenantApplicationInvitation | null;
+    raw?: DataRecord | null;
+  } | null>(null);
+  const [validatedTokenLoading, setValidatedTokenLoading] = useState(false);
+  const [validatedTokenError, setValidatedTokenError] = useState('');
   const [showNewApplication, setShowNewApplication] = useState(false);
   const [acceptingInvitationId, setAcceptingInvitationId] = useState<number | null>(null);
   const [pendingInvitationAcceptance, setPendingInvitationAcceptance] = useState<
@@ -398,12 +581,24 @@ export function MyTenancyScreen() {
   const [privacyConsentAccepted, setPrivacyConsentAccepted] = useState(false);
   const [accuracyDeclarationAccepted, setAccuracyDeclarationAccepted] = useState(false);
 
+  const activeApplicationRecord = isRecord(unwrap(application))
+    ? (unwrap(application) as DataRecord)
+    : applications.find(record => getValue(record, ['applicationId', 'id']) === activeApplicationId) ?? applications[0];
+  const selectedAppOwnOnboardingId = activeApplicationRecord
+    ? getValue(activeApplicationRecord, ['onboardingId', 'tenantOnboardingId', 'onboardingCaseId', 'onboardingRecordId'])
+    : undefined;
+  const matchesProfileApp =
+    !activeApplicationId ||
+    !user?.applicationId ||
+    String(user.applicationId) === String(activeApplicationId);
   const effectiveOnboardingId =
-    user?.onboardingId ??
+    selectedAppOwnOnboardingId ??
+    (matchesProfileApp ? user?.onboardingId : undefined) ??
     activeApplicationId ??
-    user?.applicationId ??
-    (isRecord(unwrap(application)) ? getValue(unwrap(application) as DataRecord, ['onboardingId', 'tenantOnboardingId', 'onboardingCaseId', 'onboardingRecordId']) : undefined) ??
-    (applications[0] ? getValue(applications[0], ['onboardingId', 'tenantOnboardingId', 'onboardingCaseId', 'onboardingRecordId', 'id']) : undefined);
+    (matchesProfileApp ? user?.applicationId : undefined) ??
+    (!activeApplicationId && applications[0]
+      ? getValue(applications[0], ['onboardingId', 'tenantOnboardingId', 'onboardingCaseId', 'onboardingRecordId', 'id'])
+      : undefined);
 
   // Form 9 — Maintenance Request
   const [maintenanceCategory, setMaintenanceCategory] = useState<MaintenanceCategory>('Plumbing');
@@ -569,23 +764,21 @@ export function MyTenancyScreen() {
     const customer = sessionStore.getUser();
     if (!customer) return;
 
+    const seq = ++selectSeqRef.current;
     setLoading(true);
     setErrors({});
-    setApplications([]);
-    setApplication(null);
-    setOnboarding(null);
-    setDocuments(null);
-    setKycRequests([]);
     const nextErrors: Record<string, string> = {};
-    const [applicationsResult, onboardingResult, invitationsResult, feedbackResult] = await Promise.allSettled([
+    const [applicationsResult, invitationsResult, feedbackResult] = await Promise.allSettled([
       getMyTenantApplications(),
-      customer.onboardingId ? getTenantOnboarding(customer.onboardingId) : Promise.resolve(null),
       getMyTenantInvitations(),
       getMyFeedbackRequests(),
     ]);
+    if (selectSeqRef.current !== seq) return;
 
     if (invitationsResult.status === 'fulfilled') {
       setInvitations(invitationsResult.value);
+    } else {
+      nextErrors.invitations = toApiError(invitationsResult.reason).message;
     }
     if (feedbackResult.status === 'fulfilled') {
       setFeedbackRequests(feedbackResult.value);
@@ -610,9 +803,6 @@ export function MyTenancyScreen() {
       nextErrors.application = toApiError(applicationsResult.reason).message;
     }
 
-    if (onboardingResult.status === 'fulfilled') setOnboarding(onboardingResult.value);
-    else nextErrors.onboarding = toApiError(onboardingResult.reason).message;
-
     const profileApplicationId = customer.applicationId == null ? '' : String(customer.applicationId);
     const preferredApplication = preferredApplicationId
       ? applicationRecords.find(record => getValue(record, ['applicationId', 'id']) === preferredApplicationId)
@@ -626,16 +816,25 @@ export function MyTenancyScreen() {
       getValue(selectedApplication ?? {}, ['applicationId', 'id']) ||
       (applicationRecords.length === 0 ? (preferredApplicationId || (preferLatestApplication ? '' : profileApplicationId)) : '') ||
       '';
+    activeApplicationIdRef.current = selectedId || null;
     setActiveApplicationId(selectedId || null);
 
+    let resolvedFromSelectedApp: string | undefined;
     if (selectedId) {
-      const [applicationResult, documentsResult, kycRequestsResult] = await Promise.allSettled([
+      const [applicationResult, documentsResult, kycRequestsResult, kycSummaryResult] = await Promise.allSettled([
         getTenantApplication(selectedId),
         getTenantKycDocuments(selectedId),
         getTenantKycRequests(selectedId),
+        getTenantKycSummary(selectedId),
       ]);
-      if (applicationResult.status === 'fulfilled') setApplication(applicationResult.value);
-      else {
+      if (selectSeqRef.current !== seq) return;
+      if (applicationResult.status === 'fulfilled') {
+        setApplication(applicationResult.value);
+        const appRec = isRecord(unwrap(applicationResult.value)) ? (unwrap(applicationResult.value) as DataRecord) : undefined;
+        resolvedFromSelectedApp = appRec
+          ? getValue(appRec, ['onboardingId', 'tenantOnboardingId', 'onboardingCaseId', 'onboardingRecordId'])
+          : undefined;
+      } else {
         nextErrors.application = toApiError(applicationResult.reason).message;
         if (selectedApplication) setApplication(selectedApplication);
       }
@@ -646,20 +845,25 @@ export function MyTenancyScreen() {
       } else {
         nextErrors.kycRequests = toApiError(kycRequestsResult.reason).message;
       }
+      if (kycSummaryResult.status === 'fulfilled') {
+        setKycSummary(kycSummaryResult.value);
+      }
     }
 
-    let resolvedOnboardingId = customer.onboardingId;
+    let resolvedOnboardingId: string | undefined = resolvedFromSelectedApp;
     if (!resolvedOnboardingId && selectedApplication) {
       const fromSel = getValue(selectedApplication, ['onboardingId', 'tenantOnboardingId', 'onboardingCaseId', 'onboardingRecordId'])
         ?? (typeof selectedApplication.onboarding === 'object' && selectedApplication.onboarding !== null ? (selectedApplication.onboarding as DataRecord).id as (string | number) : undefined);
-      if (fromSel) resolvedOnboardingId = fromSel;
+      if (fromSel != null) resolvedOnboardingId = String(fromSel);
     }
-
+    if (!resolvedOnboardingId && customer.onboardingId != null && (!profileApplicationId || profileApplicationId === selectedId)) {
+      resolvedOnboardingId = String(customer.onboardingId);
+    }
     if (!resolvedOnboardingId && selectedId) {
       resolvedOnboardingId = selectedId;
     }
 
-    if (resolvedOnboardingId && !customer.onboardingId) {
+    if (resolvedOnboardingId && !customer.onboardingId && (!profileApplicationId || profileApplicationId === selectedId)) {
       const currentSession = sessionStore.getSession();
       if (currentSession) {
         const updatedUser: UserProfile = {
@@ -672,16 +876,23 @@ export function MyTenancyScreen() {
       }
     }
 
-    if (resolvedOnboardingId && (!onboardingResult || onboardingResult.status !== 'fulfilled')) {
+    if (resolvedOnboardingId) {
       try {
         const freshOnboarding = await getTenantOnboarding(resolvedOnboardingId);
+        if (selectSeqRef.current !== seq) return;
         if (freshOnboarding) {
           setOnboarding(freshOnboarding);
           delete nextErrors.onboarding;
         }
-      } catch {
-        // Fallback: onboarding endpoint might not exist
+      } catch (onbErr) {
+        if (selectSeqRef.current !== seq) return;
+        setOnboarding(null);
+        if (customer.onboardingId && String(customer.onboardingId) === String(resolvedOnboardingId)) {
+          nextErrors.onboarding = toApiError(onbErr).message;
+        }
       }
+    } else {
+      setOnboarding(null);
     }
 
     setErrors(nextErrors);
@@ -691,36 +902,40 @@ export function MyTenancyScreen() {
 
   const loadSafely = useCallback(() => {
     const paramAppId = route.params?.applicationId != null ? String(route.params.applicationId) : undefined;
-    const preferredId = paramAppId || activeApplicationId || undefined;
+    const preferredId = paramAppId || activeApplicationIdRef.current || undefined;
     const preferLatest = route.params?.preferLatest ?? !preferredId;
     loadData(preferredId, preferLatest).catch(error => {
       setErrors({ screen: toApiError(error).message });
       setLoading(false);
       setRefreshing(false);
     });
-  }, [activeApplicationId, loadData, route.params?.applicationId, route.params?.preferLatest]);
+  }, [loadData, route.params?.applicationId, route.params?.preferLatest]);
 
   const loadMoveInStage = useCallback(async () => {
-    const onboardingId = user?.onboardingId ?? effectiveOnboardingId;
+    const onboardingId = effectiveOnboardingId ?? user?.onboardingId;
     if (!onboardingId) {
       setMoveInStage(null);
+      setMoveInStageError('');
       return;
     }
     setMoveInStageLoading(true);
+    setMoveInStageError('');
     try {
       const stage = await getTenantMoveInStage(onboardingId);
       setMoveInStage(stage);
-    } catch {
-      // Move-in stage endpoint optional/graceful fallback
+    } catch (error) {
+      setMoveInStageError(toApiError(error).message);
     } finally {
       setMoveInStageLoading(false);
     }
   }, [effectiveOnboardingId, user?.onboardingId]);
 
   const loadPayments = useCallback(async () => {
-    const onboardingId = user?.onboardingId ?? effectiveOnboardingId;
+    const onboardingId = effectiveOnboardingId ?? user?.onboardingId;
+    const appId = activeApplicationId ?? onboardingId;
     if (!onboardingId) {
       setTenantPayments([]);
+      setPaymentsSummary(null);
       setRentPayments([]);
       setLeaseDetails(null);
       setPaymentHistory(null);
@@ -730,17 +945,62 @@ export function MyTenancyScreen() {
     setPaymentsLoading(true);
     setPaymentError('');
     try {
-      const [payments, rentList, lease, history] = await Promise.all([
-        getTenantPayments(onboardingId),
+      const [summary, onboardingRent, fallbackRent, history] = await Promise.all([
+        getTenantPaymentsSummary(onboardingId),
+        getTenantOnboardingRentPayments(appId ?? onboardingId).catch(() => null),
         getTenantRentPayments().catch(() => []),
-        getTenantLeaseDetails(onboardingId).catch(() => null),
-        getTenantPaymentHistory(onboardingId).catch(() => null),
+        getTenantPaymentHistory(appId ?? onboardingId).catch(() => null),
       ]);
-      setTenantPayments(payments);
-      setRentPayments(rentList as DataRecord[]);
+
+      const currentAppPropType = String(
+        summary.propertyType ||
+        getValue(activeApplicationRecord ?? {}, ['tenancyType', 'propertyType', 'listingType']) ||
+        getValue(isRecord(unwrap(onboarding)) ? (unwrap(onboarding) as DataRecord) : {}, ['tenancyType', 'propertyType', 'listingType']) ||
+        '',
+      ).toUpperCase();
+      const isLeaseProp = currentAppPropType === 'LEASE';
+
+      const mergedRentMap = new Map<string, DataRecord>();
+      if (!isLeaseProp) {
+        const scopedFallback = (fallbackRent ?? []).filter(
+          rent => !rent.applicationId || !appId || String(rent.applicationId) === String(appId),
+        );
+        [...(summary.rentPayments ?? []), ...(onboardingRent ?? scopedFallback)].forEach((rent, idx) => {
+          const key = String(rent.rentPaymentId ?? rent.id ?? rent.entryId ?? idx);
+          mergedRentMap.set(key, { ...(mergedRentMap.get(key) ?? {}), ...rent });
+        });
+      }
+
+      let lease: Record<string, unknown> | null = null;
+      if (isLeaseProp && (summary.leasePaid || summary.paymentComplete)) {
+        lease = await getTenantLeaseDetails(appId ?? onboardingId).catch(() => null);
+      }
+
+      const mergedRents = Array.from(mergedRentMap.values());
+      setPaymentsSummary(summary);
+      setTenantPayments(summary.entries);
+      setRentPayments(mergedRents);
       setLeaseDetails(lease);
       setPaymentHistory(history);
-      payments.forEach(payment => {
+      setPendingVerification(prev => {
+        if (!prev) return null;
+        const alreadyPaid = prev.mode === 'entry'
+          ? summary.entries.some(
+              p => String(p.entryId || p.id) === prev.targetId && String(p.status ?? '').toUpperCase() === 'PAID',
+            )
+          : mergedRents.some(
+              r => String(r.rentPaymentId ?? r.id ?? '') === prev.targetId && String(r.status ?? '').toUpperCase() === 'PAID',
+            );
+        if (alreadyPaid) {
+          void ReactNativeBlobUtil.fs
+            .exists(pendingVerificationPath)
+            .then(ex => (ex ? ReactNativeBlobUtil.fs.unlink(pendingVerificationPath) : undefined))
+            .catch(() => undefined);
+          return null;
+        }
+        return prev;
+      });
+      summary.entries.forEach(payment => {
         if (payment.status === 'PAID' || payment.status === 'REFUNDED' || payment.status === 'FAILED') {
           delete paymentIdempotencyKeys.current[String(payment.id)];
         }
@@ -750,7 +1010,7 @@ export function MyTenancyScreen() {
     } finally {
       setPaymentsLoading(false);
     }
-  }, [effectiveOnboardingId, user?.onboardingId]);
+  }, [activeApplicationId, activeApplicationRecord, effectiveOnboardingId, onboarding, user?.onboardingId]);
 
   const loadTimeline = useCallback(async () => {
     const onboardingId = user?.onboardingId ?? effectiveOnboardingId;
@@ -862,11 +1122,16 @@ export function MyTenancyScreen() {
     useCallback(() => {
       if (user?.role === 'CUSTOMER') {
         loadSafely();
-        loadOperationLists(user?.onboardingId ?? effectiveOnboardingId);
       }
       return undefined;
-    }, [effectiveOnboardingId, loadOperationLists, loadSafely, user?.onboardingId, user?.role]),
+    }, [loadSafely, user?.role]),
   );
+
+  useEffect(() => {
+    if (user?.role === 'CUSTOMER') {
+      loadOperationLists(effectiveOnboardingId ?? user?.onboardingId);
+    }
+  }, [effectiveOnboardingId, loadOperationLists, user?.onboardingId, user?.role]);
 
   useEffect(() => {
     if (!route.params?.section) return;
@@ -875,7 +1140,7 @@ export function MyTenancyScreen() {
   }, [nav, route.params?.section]);
 
   const loadAgreements = useCallback(async (explicitId?: string | number) => {
-    const onboardingId = explicitId ?? user?.onboardingId ?? sessionStore.getUser()?.onboardingId ?? effectiveOnboardingId;
+    const onboardingId = explicitId ?? effectiveOnboardingId ?? user?.onboardingId ?? sessionStore.getUser()?.onboardingId;
     if (!onboardingId) {
       setAgreements(null);
       setAgreementStatuses({});
@@ -922,11 +1187,46 @@ export function MyTenancyScreen() {
     }
   }, [effectiveOnboardingId, user?.onboardingId]);
 
+  const paymentsAgreementsCheckedRef = useRef(false);
+
   useEffect(() => {
     if (activeSection === 'AGREEMENTS' && user?.role === 'CUSTOMER') {
       loadAgreements();
     }
   }, [activeSection, effectiveOnboardingId, loadAgreements, user?.onboardingId, user?.role]);
+
+  useEffect(() => {
+    if (activeSection !== 'OVERVIEW' || user?.role !== 'CUSTOMER' || !effectiveOnboardingId) {
+      return;
+    }
+    loadAgreements(effectiveOnboardingId);
+    loadPayments();
+    loadMoveInStage();
+    loadKeyHandovers();
+  }, [
+    activeSection,
+    effectiveOnboardingId,
+    loadAgreements,
+    loadKeyHandovers,
+    loadMoveInStage,
+    loadPayments,
+    user?.role,
+  ]);
+
+  useEffect(() => {
+    if (activeSection !== 'PAYMENTS') {
+      paymentsAgreementsCheckedRef.current = false;
+      return;
+    }
+    if (
+      user?.role === 'CUSTOMER' &&
+      agreements === null &&
+      !paymentsAgreementsCheckedRef.current
+    ) {
+      paymentsAgreementsCheckedRef.current = true;
+      loadAgreements();
+    }
+  }, [activeSection, agreements, loadAgreements, user?.role]);
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -934,9 +1234,16 @@ export function MyTenancyScreen() {
     // resolved even if it was missing at login time.
     refreshCustomerProfile().catch(() => { });
     loadSafely();
-    loadOperationLists(user?.onboardingId ?? effectiveOnboardingId);
+    loadOperationLists(effectiveOnboardingId ?? user?.onboardingId);
     if (activeSection === 'AGREEMENTS') {
       loadAgreements(effectiveOnboardingId);
+    } else if (activeSection === 'PAYMENTS') {
+      loadAgreements(effectiveOnboardingId);
+      loadPayments();
+    } else if (activeSection === 'PROGRESS') {
+      loadTimeline();
+      loadKeyHandovers();
+      loadMoveInStage();
     }
   };
 
@@ -998,7 +1305,7 @@ export function MyTenancyScreen() {
       const kycFile: TenantKycFile = {
         uri: file.uri,
         name: file.name || 'corrected-kyc-document',
-        type: file.type || 'application/pdf',
+        type: file.type || '',
         size: file.size,
       };
       setResubmittingDocId(documentId);
@@ -1206,24 +1513,80 @@ export function MyTenancyScreen() {
 
   const handleSelectApplication = async (applicationId: string) => {
     if (applicationId === activeApplicationId) return;
+    const seq = ++selectSeqRef.current;
+    const matchedLocal = applications.find(
+      record => getValue(record, ['applicationId', 'id']) === applicationId,
+    );
+    activeApplicationIdRef.current = applicationId;
     setActiveApplicationId(applicationId);
-    setApplication(null);
+    setApplication(matchedLocal ?? null);
+    setOnboarding(null);
     setDocuments(null);
+    setKycSummary(null);
+    setKycRequests([]);
+    setAgreements(null);
+    setAgreementStatuses({});
+    setTenantPayments([]);
+    setPaymentsSummary(null);
+    setRentPayments([]);
+    setLeaseDetails(null);
+    setPaymentHistory(null);
+    setTimeline(null);
+    setMoveInStage(null);
+    setKeyHandovers([]);
     setErrors(current => {
       const remaining = { ...current };
       delete remaining.application;
       delete remaining.documents;
+      delete remaining.kycRequests;
+      delete remaining.onboarding;
+      delete remaining.agreements;
       return remaining;
     });
     setLoading(true);
-    const [applicationResult, documentsResult] = await Promise.allSettled([
-      getTenantApplication(applicationId),
-      getTenantKycDocuments(applicationId),
-    ]);
-    if (applicationResult.status === 'fulfilled') setApplication(applicationResult.value);
-    else setErrors(current => ({ ...current, application: toApiError(applicationResult.reason).message }));
+    const [applicationResult, documentsResult, kycRequestsResult, kycSummaryResult] =
+      await Promise.allSettled([
+        getTenantApplication(applicationId),
+        getTenantKycDocuments(applicationId),
+        getTenantKycRequests(applicationId),
+        getTenantKycSummary(applicationId),
+      ]);
+    if (selectSeqRef.current !== seq) return;
+    let resolvedOnbId: string | undefined;
+    if (applicationResult.status === 'fulfilled') {
+      setApplication(applicationResult.value);
+      const appObj = isRecord(unwrap(applicationResult.value))
+        ? (unwrap(applicationResult.value) as DataRecord)
+        : undefined;
+      resolvedOnbId = appObj
+        ? getValue(appObj, ['onboardingId', 'tenantOnboardingId', 'onboardingCaseId', 'onboardingRecordId'])
+        : undefined;
+    } else {
+      setErrors(current => ({ ...current, application: toApiError(applicationResult.reason).message }));
+      if (matchedLocal) setApplication(matchedLocal);
+    }
+    if (!resolvedOnbId && matchedLocal) {
+      resolvedOnbId = getValue(matchedLocal, ['onboardingId', 'tenantOnboardingId', 'onboardingCaseId', 'onboardingRecordId']);
+    }
     if (documentsResult.status === 'fulfilled') setDocuments(documentsResult.value);
     else setErrors(current => ({ ...current, documents: toApiError(documentsResult.reason).message }));
+    if (kycRequestsResult.status === 'fulfilled') {
+      setKycRequests(toRecords(kycRequestsResult.value, ['requests', 'kycRequests', 'items', 'content']));
+    } else {
+      setErrors(current => ({ ...current, kycRequests: toApiError(kycRequestsResult.reason).message }));
+    }
+    if (kycSummaryResult.status === 'fulfilled') {
+      setKycSummary(kycSummaryResult.value);
+    }
+    const onboardingKey = resolvedOnbId || applicationId;
+    try {
+      const freshOnboarding = await getTenantOnboarding(onboardingKey);
+      if (selectSeqRef.current !== seq) return;
+      if (freshOnboarding) setOnboarding(freshOnboarding);
+    } catch {
+      // ignore if onboarding not created yet
+    }
+    if (selectSeqRef.current !== seq) return;
     setLoading(false);
   };
 
@@ -1269,8 +1632,9 @@ export function MyTenancyScreen() {
       ));
       setAcceptingInvitationId(null);
     } else {
-      const accepted = await acceptTenantInvitationByToken(decodeURIComponent(target.token));
+      const accepted = await acceptTenantInvitationByToken(safeDecodeToken(target.token));
       setSelectedInvitation(accepted);
+      setValidatedTokenPreview(null);
       setInvitations(previous => previous.map(item =>
         item.invitationId === accepted.invitationId ? { ...item, status: 'ACCEPTED' } : item,
       ));
@@ -1393,49 +1757,229 @@ export function MyTenancyScreen() {
   };
 
   useEffect(() => {
-    const invitationId = route.params?.invitationId;
-    const invitationToken = route.params?.invitationToken;
-    if (invitationId != null) {
-      const invitation = invitations.find(item => String(item.invitationId) === String(invitationId));
-      if (!invitation) return;
-
-      setActiveSection('APPLICATION');
-      if (invitation.status.toUpperCase() === 'ACCEPTED') {
-        setSelectedInvitation(invitation);
-        nav.setParams({ invitationId: undefined, invitationToken: undefined, section: undefined });
-        return;
-      }
-
-      if (
-        invitation.status.toUpperCase() !== 'SENT' ||
-        autoAcceptingInvitationIds.current.has(String(invitationId))
-      ) {
-        return;
-      }
-
-      autoAcceptingInvitationIds.current.add(String(invitationId));
-      handleAcceptInvitation(invitation).finally(() => {
-        nav.setParams({ invitationId: undefined, invitationToken: undefined, section: undefined });
+    const rawToken = route.params?.invitationToken ?? (route.params as { token?: string } | undefined)?.token;
+    if (!rawToken) return;
+    const cleanToken = safeDecodeToken(rawToken);
+    if (!cleanToken.trim()) return;
+    let active = true;
+    setActiveSection('APPLICATION');
+    setValidatedTokenLoading(true);
+    setValidatedTokenError('');
+    validateTenantInvitationToken(cleanToken)
+      .then(res => {
+        if (!active) return;
+        const unwrapped = unwrap(res);
+        const rawRec = isRecord(unwrapped) ? (unwrapped as DataRecord) : null;
+        const propRec = rawRec && isRecord(rawRec.property) ? (rawRec.property as DataRecord) : null;
+        const invRec = rawRec && isRecord(rawRec.invitation) ? (rawRec.invitation as DataRecord) : rawRec;
+        const normalizedId = Number(invRec?.invitationId ?? invRec?.id ?? 0);
+        const normalizedPropId = Number(invRec?.propertyId ?? propRec?.id ?? propRec?.propertyId ?? 0);
+        const parsedInvitation: TenantApplicationInvitation | null =
+          Number.isSafeInteger(normalizedId) && normalizedId > 0 && Number.isSafeInteger(normalizedPropId) && normalizedPropId > 0
+            ? {
+                invitationId: normalizedId,
+                invitationReference: String(invRec?.invitationReference ?? invRec?.reference ?? normalizedId),
+                propertyId: normalizedPropId,
+                feedbackToken: typeof invRec?.feedbackToken === 'string' ? invRec.feedbackToken : undefined,
+                propertyType: String(invRec?.propertyType ?? propRec?.listingType ?? '').toUpperCase() === 'LEASE' ? 'LEASE' : 'RENT',
+                propertyTitle: getValue(invRec ?? {}, ['propertyTitle', 'propertyName']) ?? getValue(propRec ?? {}, ['title', 'propertyTitle', 'propertyType']),
+                propertyLocation: getValue(invRec ?? {}, ['propertyLocation']) ?? [getValue(propRec ?? {}, ['area', 'locality']), getValue(propRec ?? {}, ['city'])].filter(Boolean).join(', '),
+                status: String(invRec?.status ?? 'SENT'),
+                expiresAt: getValue(invRec ?? {}, ['expiresAt', 'expiryDate', 'validUntil']),
+                message: getValue(invRec ?? {}, ['message']),
+              }
+            : null;
+        setValidatedTokenPreview({
+          token: cleanToken,
+          invitation: parsedInvitation,
+          raw: rawRec,
+        });
+      })
+      .catch(error => {
+        if (!active) return;
+        setValidatedTokenError(toApiError(error).message);
+        setValidatedTokenPreview({ token: cleanToken, invitation: null, raw: null });
+      })
+      .finally(() => {
+        if (active) setValidatedTokenLoading(false);
       });
+    return () => {
+      active = false;
+    };
+  }, [route.params]);
+
+  useEffect(() => {
+    const invitationId = route.params?.invitationId;
+    if (invitationId == null) return;
+    const invitation = invitations.find(item => String(item.invitationId) === String(invitationId));
+    if (!invitation) return;
+
+    setActiveSection('APPLICATION');
+    if (invitation.status.toUpperCase() === 'ACCEPTED') {
+      setSelectedInvitation(invitation);
+    }
+    nav.setParams({ invitationId: undefined, invitationToken: undefined, section: undefined });
+  }, [invitations, nav, route.params?.invitationId]);
+
+  const handleStartRazorpayPayment = async (mode: 'entry' | 'rent', targetId: string, description: string) => {
+    const appId = activeApplicationId ?? effectiveOnboardingId ?? user?.onboardingId;
+    if (!appId && mode === 'entry') {
+      Alert.alert('Onboarding missing', 'No linked application or onboarding record was found.');
       return;
     }
+    if (mode === 'entry') {
+      const targetEntry = tenantPayments.find(p => String(p.entryId || p.id) === targetId);
+      if (targetEntry) {
+        if (String(targetEntry.status ?? '').toUpperCase() === 'PAID') {
+          Alert.alert('Already paid', 'This payment entry is already marked PAID.');
+          return;
+        }
+        if (String(targetEntry.collectionMethod ?? '').toUpperCase() !== 'RAZORPAY') {
+          Alert.alert('Offline cash collection', 'This payment is configured for offline cash collection at the PMS office.');
+          return;
+        }
+      }
+    } else {
+      const targetRent = rentPayments.find(r => String(r.rentPaymentId ?? r.id ?? '') === targetId);
+      if (targetRent) {
+        if (String(targetRent.status ?? '').toUpperCase() === 'PAID') {
+          Alert.alert('Already paid', 'This rent payment is already marked PAID.');
+          return;
+        }
+        if (String(targetRent.collectionMethod ?? '').toUpperCase() === 'CASH') {
+          Alert.alert('Offline cash collection', 'This rent payment is configured for offline cash collection.');
+          return;
+        }
+      }
+    }
+    setPaymentActionId(targetId);
+    setPaymentError('');
+    try {
+      const order = mode === 'entry'
+        ? await createTenantRazorpayOrder(appId!, targetId)
+        : await createTenantRentRazorpayOrder(targetId);
+      if (!order.orderId || !order.keyId) {
+        throw new Error('The server did not return valid Razorpay order details.');
+      }
+      setRazorpayCheckout({ mode, targetId, order, description });
+    } catch (error) {
+      const msg = toApiError(error).message;
+      setPaymentError(msg);
+      Alert.alert('Payment could not start', msg);
+    } finally {
+      setPaymentActionId(null);
+    }
+  };
 
-    if (!invitationToken) return;
-    setActiveSection('APPLICATION');
-    const tokenKey = `token:${invitationToken}`;
-    if (autoAcceptingInvitationIds.current.has(tokenKey)) return;
-    autoAcceptingInvitationIds.current.add(tokenKey);
-    handleAcceptInvitationToken(invitationToken).finally(() => {
-      nav.setParams({ invitationId: undefined, invitationToken: undefined, section: undefined });
-    });
-  }, [
-    handleAcceptInvitation,
-    handleAcceptInvitationToken,
-    invitations,
-    nav,
-    route.params?.invitationId,
-    route.params?.invitationToken,
-  ]);
+  const executeVerifyPayment = async (verification: {
+    mode: 'entry' | 'rent';
+    targetId: string;
+    appId?: string | number;
+    description: string;
+    payload: {
+      razorpayOrderId: string;
+      razorpayPaymentId: string;
+      razorpaySignature: string;
+    };
+  }) => {
+    const alreadyPaid = verification.mode === 'entry'
+      ? tenantPayments.some(
+          p => String(p.entryId || p.id) === verification.targetId && String(p.status ?? '').toUpperCase() === 'PAID',
+        )
+      : rentPayments.some(
+          r => String(r.rentPaymentId ?? r.id ?? '') === verification.targetId && String(r.status ?? '').toUpperCase() === 'PAID',
+        );
+    if (alreadyPaid) {
+      await persistPendingVerification(null);
+      return;
+    }
+    setPaymentActionId(verification.targetId);
+    setPaymentError('');
+    try {
+      if (verification.mode === 'entry') {
+        if (!verification.appId) {
+          throw new Error('Application ID is required to verify payment.');
+        }
+        await verifyTenantPayment(verification.appId, verification.targetId, verification.payload);
+      } else {
+        await verifyTenantRentPayment(verification.targetId, verification.payload);
+      }
+      await persistPendingVerification(null);
+      Alert.alert('Payment verified', 'Your online payment was verified and recorded.');
+      await Promise.all([
+        loadPayments(),
+        loadData(),
+        loadMoveInStage(),
+        loadTimeline(),
+        loadKeyHandovers(),
+      ]);
+    } catch (error) {
+      const msg = toApiError(error).message;
+      setPaymentError(msg);
+      await persistPendingVerification({
+        ...verification,
+        errorMessage: msg,
+      });
+      Alert.alert(
+        'Verification pending',
+        `Your Razorpay payment (${verification.payload.razorpayPaymentId}) was received, but server verification failed:\n${msg}\n\nTap Retry Verify to complete verification without paying again.`,
+        [
+          { text: 'Later', style: 'cancel' },
+          {
+            text: 'Retry Verify',
+            onPress: () => {
+              void executeVerifyPayment(verification);
+            },
+          },
+        ],
+      );
+    } finally {
+      setPaymentActionId(null);
+    }
+  };
+
+  const handleRazorpayMessage = async (rawData: string) => {
+    const session = razorpayCheckout;
+    if (!session) return;
+    let parsed: {
+      type?: string;
+      razorpayOrderId?: string;
+      razorpayPaymentId?: string;
+      razorpaySignature?: string;
+      message?: string;
+    };
+    try {
+      parsed = JSON.parse(rawData);
+    } catch {
+      return;
+    }
+    if (parsed.type === 'DISMISSED') {
+      setRazorpayCheckout(null);
+      return;
+    }
+    if (parsed.type === 'FAILED') {
+      setRazorpayCheckout(null);
+      const failMsg = parsed.message || 'Your Razorpay payment did not complete.';
+      setPaymentError(failMsg);
+      Alert.alert('Payment failed', failMsg);
+      return;
+    }
+    if (parsed.type === 'SUCCESS') {
+      const appId = activeApplicationId ?? effectiveOnboardingId ?? user?.onboardingId;
+      setRazorpayCheckout(null);
+      await executeVerifyPayment({
+        mode: session.mode,
+        targetId: session.targetId,
+        appId,
+        description: session.description,
+        payload: {
+          razorpayOrderId: String(parsed.razorpayOrderId ?? session.order.orderId),
+          razorpayPaymentId: String(parsed.razorpayPaymentId ?? ''),
+          razorpaySignature: String(parsed.razorpaySignature ?? ''),
+        },
+      });
+    }
+  };
 
   const handleSubmitApplication = async () => {
     const selectedProperty = availableProperties.find(
@@ -1463,6 +2007,9 @@ export function MyTenancyScreen() {
       && parsedDate.getFullYear() === Number(dateParts[1])
       && parsedDate.getMonth() === Number(dateParts[2]) - 1
       && parsedDate.getDate() === Number(dateParts[3]);
+    const nowLocal = new Date();
+    const todayMidnight = new Date(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate()).getTime();
+    const isFutureOrToday = validDate && parsedDate!.getTime() >= todayMidnight;
 
     if (!selectedInvitation && (!selectedProperty || !Number.isSafeInteger(propertyId) || propertyId <= 0)) {
       Alert.alert('Choose a property', 'Select a rental or lease property or accept an invitation before applying.');
@@ -1477,6 +2024,10 @@ export function MyTenancyScreen() {
     }
     if (!validDate) {
       Alert.alert('Check move-in date', 'Enter a valid date in YYYY-MM-DD format.');
+      return;
+    }
+    if (!isFutureOrToday) {
+      Alert.alert('Check move-in date', 'Intended move-in date cannot be in the past.');
       return;
     }
     if (!expectedDuration.trim()) {
@@ -1505,11 +2056,11 @@ export function MyTenancyScreen() {
     setSubmittingApplication(true);
     try {
       const propType = selectedInvitation?.propertyType || (selectedProperty?.listingType === 'LEASE' ? 'LEASE' : 'RENT');
+      const trimmedMessage = customerMessage.trim();
       const payload: TenantApplicationPayload = {
         propertyType: propType,
         intendedMoveInDate: moveInDate,
         expectedDuration: expectedDuration.trim(),
-        customerMessage: customerMessage.trim(),
         numberOfOccupants: adults + children,
         numberOfAdults: adults,
         numberOfChildren: children,
@@ -1519,6 +2070,9 @@ export function MyTenancyScreen() {
       };
       if (selectedInvitation?.invitationId) {
         payload.invitationId = selectedInvitation.invitationId;
+        if (selectedInvitation.propertyId) {
+          payload.propertyId = selectedInvitation.propertyId;
+        }
       } else if (Number.isSafeInteger(propertyId) && propertyId > 0) {
         payload.propertyId = propertyId;
       }
@@ -1536,9 +2090,9 @@ export function MyTenancyScreen() {
       if (companyOrBusinessName.trim()) payload.companyOrBusinessName = companyOrBusinessName.trim();
       if (occupationOrDesignation.trim()) payload.occupationOrDesignation = occupationOrDesignation.trim();
       if (monthlyIncomeRange.trim()) payload.monthlyIncomeRange = monthlyIncomeRange.trim();
-      if (customerMessage.trim()) {
-        payload.customerMessage = customerMessage.trim();
-        payload.additionalNotes = customerMessage.trim();
+      if (trimmedMessage) {
+        payload.customerMessage = trimmedMessage;
+        payload.additionalNotes = trimmedMessage;
       }
 
       const response = await submitTenantApplication(payload);
@@ -1593,6 +2147,7 @@ export function MyTenancyScreen() {
   };
 
   if (!user) {
+    const previewInv = validatedTokenPreview?.invitation;
     return (
       <Screen
         padded={false}
@@ -1601,18 +2156,49 @@ export function MyTenancyScreen() {
           paddingBottom: Math.max(insets.bottom + 96, spacing.xxl),
           paddingHorizontal: spacing.md,
         }}>
-        <Card style={styles.accessCard}>
-          <View style={styles.heroIcon}><Icon name="shield" size={26} color={colors.primary} /></View>
-          <AppText variant="h2" color={colors.ink} align="center">Sign In Required</AppText>
-          <AppText variant="body" color={colors.muted} align="center" style={styles.accessDescription}>
-            Sign in to view your rental applications, tenancy agreements, and KYC onboarding updates.
-          </AppText>
-          <Button
-            label="Log In"
-            onPress={() => nav.navigate('UserLogin', { returnScreen: 'MyTenancy' })}
-            fullWidth={false}
-          />
-        </Card>
+        {validatedTokenPreview ? (
+          <Card style={[styles.mainCard, { borderColor: '#F59E0B', borderWidth: 1.5 }]}>
+            <SectionTitle title="Tenant Application Invitation" subtitle="Public invitation preview" icon="inbox" />
+            {validatedTokenLoading ? (
+              <AppText variant="caption" color={colors.muted}>Validating invitation link…</AppText>
+            ) : validatedTokenError ? (
+              <AppText variant="caption" color={colors.error}>{validatedTokenError}</AppText>
+            ) : previewInv ? (
+              <View style={{ gap: 6, marginBottom: spacing.md }}>
+                <AppText variant="label" color={colors.ink}>
+                  {previewInv.propertyTitle || `Property #${previewInv.propertyId}`} ({previewInv.propertyType || 'RENT'})
+                </AppText>
+                {previewInv.propertyLocation ? (
+                  <AppText variant="caption" color={colors.muted}>{previewInv.propertyLocation}</AppText>
+                ) : null}
+                <AppText variant="caption" color={colors.muted}>
+                  Ref: {previewInv.invitationReference}
+                  {previewInv.expiresAt ? ` · Expires ${previewInv.expiresAt.slice(0, 10)}` : ''}
+                </AppText>
+                {previewInv.message ? (
+                  <AppText variant="caption" color={colors.body}>"{previewInv.message}"</AppText>
+                ) : null}
+              </View>
+            ) : null}
+            <Button
+              label="Sign In to Accept Invitation"
+              onPress={() => nav.navigate('UserLogin', { returnScreen: 'MyTenancy' })}
+            />
+          </Card>
+        ) : (
+          <Card style={styles.accessCard}>
+            <View style={styles.heroIcon}><Icon name="shield" size={26} color={colors.primary} /></View>
+            <AppText variant="h2" color={colors.ink} align="center">Sign In Required</AppText>
+            <AppText variant="body" color={colors.muted} align="center" style={styles.accessDescription}>
+              Sign in to view your rental applications, tenancy agreements, and KYC onboarding updates.
+            </AppText>
+            <Button
+              label="Log In"
+              onPress={() => nav.navigate('UserLogin', { returnScreen: 'MyTenancy' })}
+              fullWidth={false}
+            />
+          </Card>
+        )}
       </Screen>
     );
   }
@@ -1620,7 +2206,9 @@ export function MyTenancyScreen() {
   const onboardingRecord = isRecord(unwrap(onboarding)) ? unwrap(onboarding) as DataRecord : null;
   const applicationRecord = isRecord(unwrap(application))
     ? unwrap(application) as DataRecord
-    : applications[0] ?? null;
+    : (activeApplicationId
+        ? applications.find(record => getValue(record, ['applicationId', 'id']) === activeApplicationId) ?? null
+        : applications[0] ?? null);
   const applicationStatus = getValue(applicationRecord ?? {}, ['status', 'applicationStatus'])?.toUpperCase();
   const applicationApproved = applicationStatus === 'APPROVED';
   const canWithdraw = !!activeApplicationId && !!applicationStatus
@@ -1630,7 +2218,13 @@ export function MyTenancyScreen() {
     : onboardingRecord;
   const onboardingStatus = getValue(trackerRecord ?? {}, ['status', 'onboardingStatus', 'applicationStatus', 'currentStage', 'stage']);
   const documentRecords = toRecords(documents, ['documents', 'kycDocuments', 'items', 'content']);
-  const requestedKycTypes = Array.from(new Set(kycRequests.flatMap(request => {
+  const openKycRequests = kycRequests.filter(request => {
+    const reqStatus = String(getValue(request, ['status', 'requestStatus']) ?? 'OPEN')
+      .trim()
+      .toUpperCase();
+    return ['OPEN', 'PENDING', 'REQUESTED', 'RESUBMISSION_REQUIRED'].includes(reqStatus);
+  });
+  const requestedKycTypes = Array.from(new Set(openKycRequests.flatMap(request => {
     const docTypes = request.documentTypes;
     const values = Array.isArray(docTypes)
       ? docTypes.filter((value): value is string => typeof value === 'string')
@@ -1650,7 +2244,7 @@ export function MyTenancyScreen() {
             ? 'Employment proof'
             : value.replace(/[_-]+/g, ' ').toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase()),
   }));
-  const kycDocumentTypes = requestedKycTypes.length ? requestedKycTypes : KYC_DOCUMENT_TYPES;
+  const kycDocumentTypes = requestedKycTypes;
   const filteredProperties = availableProperties.filter(property => {
     const query = propertySearch.trim().toLowerCase();
     if (!query) return true;
@@ -1700,6 +2294,290 @@ export function MyTenancyScreen() {
   });
 
   const hasStackHeader = (route.name as string) === 'MyTenancy';
+  const firstName = String(user.name || '').trim().split(/\s+/)[0] || 'Resident';
+  const activeSectionMeta = PORTAL_SECTIONS.find(s => s.id === activeSection);
+
+  // Derived Hub status values for the app-native Overview Dashboard
+  const propertyTitleDisplay =
+    getValue(applicationRecord ?? {}, ['propertyTitle', 'aboutProperty', 'propertyName']) ??
+    getValue(trackerRecord ?? {}, ['propertyTitle', 'propertyName']) ??
+    (getValue(applicationRecord ?? {}, ['propertyId'])
+      ? `Property #${getValue(applicationRecord ?? {}, ['propertyId'])}`
+      : 'No Active Property');
+  const propertyTypeDisplay = (
+    getValue(applicationRecord ?? {}, ['propertyType', 'listingType']) ??
+    getValue(trackerRecord ?? {}, ['propertyType', 'listingType']) ??
+    ''
+  ).toUpperCase();
+  const moveInDateDisplay =
+    getValue(applicationRecord ?? {}, ['moveInDate', 'intendedMoveInDate']) ??
+    getValue(trackerRecord ?? {}, ['moveInDate']) ??
+    'Flexible';
+  const durationDisplay =
+    getValue(applicationRecord ?? {}, ['expectedDuration', 'duration']) ??
+    (leaseDetails?.durationMonths ? `${String(leaseDetails.durationMonths)} mo` : '—');
+  const adultsCount = Number(getValue(applicationRecord ?? {}, ['numberOfAdults']) ?? 0);
+  const childrenCount = Number(getValue(applicationRecord ?? {}, ['numberOfChildren']) ?? 0);
+  const occupantsDisplay =
+    adultsCount + childrenCount > 0 ? `${adultsCount + childrenCount} Guests` : '—';
+
+  const summaryRecHub = kycSummary && isRecord(unwrap(kycSummary)) ? (unwrap(kycSummary) as DataRecord) : {};
+  const overallKycStatusHub = (getKycSummaryStatus(summaryRecHub) ?? '').toUpperCase();
+  const kycCompletedHub =
+    applicationApproved &&
+    (overallKycStatusHub === 'VERIFIED' || overallKycStatusHub === 'APPROVED' || overallKycStatusHub === 'COMPLETED');
+
+  const rawAgreementsHub = toRecords(agreements, ['agreements', 'items', 'content']);
+  const agreementsWithStatusHub = rawAgreementsHub.map(rec => {
+    const aid = getValue(rec, ['agreementId', 'id']);
+    const st = aid ? agreementStatuses[aid] : undefined;
+    const stRec = isRecord(unwrap(st)) ? (unwrap(st) as DataRecord) : {};
+    return { ...rec, ...stRec };
+  });
+  const agreementsCompletedHub =
+    agreementsWithStatusHub.length > 0 && areActiveAgreementsAcknowledged(agreementsWithStatusHub);
+  const agreementsActionNeededHub = agreementsWithStatusHub.some(rec => {
+    const st = extractTenantAgreementStatus(rec);
+    return ['AVAILABLE_TO_USER', 'USER_DRAFT', 'CORRECTION_REQUIRED', 'VERIFIED'].includes(st);
+  });
+
+  const paidStatusesHub = new Set(['PAID', 'CLEARED', 'COMPLETED', 'SETTLED', 'COLLECTED']);
+  const paymentsSettledHub =
+    Boolean(paymentsSummary?.paymentComplete || paymentsSummary?.depositPaid || paymentsSummary?.leasePaid) ||
+    (tenantPayments.length > 0 && tenantPayments.every(p => paidStatusesHub.has(p.status.toUpperCase())));
+  const duePaymentsCountHub =
+    tenantPayments.filter(p => !paidStatusesHub.has(p.status.toUpperCase()) && p.status.toUpperCase() !== 'REFUNDED').length +
+    (rentPayments as DataRecord[]).filter(r => !paidStatusesHub.has(String(r.status ?? '').toUpperCase())).length;
+
+  const pendingHandoverHubCount = keyHandovers.filter(h =>
+    ['PENDING', 'PENDING_TENANT_ACKNOWLEDGEMENT', 'AWAITING_TENANT_ACK'].includes(
+      String(h.status ?? '').toUpperCase(),
+    ),
+  ).length;
+  const moveInStageStrHub = String(
+    moveInStage?.stage ||
+      moveInStage?.status ||
+      getValue(trackerRecord ?? {}, ['currentStage', 'stage']) ||
+      onboardingStatus ||
+      '',
+  ).toUpperCase();
+  const moveInCompletedHub =
+    moveInStageStrHub.includes('COMPLETED') || moveInStageStrHub === 'READY_FOR_MOVE_IN';
+
+  const journeyStepsHub: Array<{
+    key: string;
+    label: string;
+    section: PortalSection;
+    done: boolean;
+    active: boolean;
+  }> = [
+    {
+      key: 'APP',
+      label: 'Applied',
+      section: 'APPLICATION',
+      done: applicationApproved,
+      active: !applicationApproved && (!!activeApplicationId || applications.length > 0),
+    },
+    {
+      key: 'KYC',
+      label: 'KYC',
+      section: 'KYC',
+      done: kycCompletedHub,
+      active: applicationApproved && !kycCompletedHub,
+    },
+    {
+      key: 'AGR',
+      label: 'Agreement',
+      section: 'AGREEMENTS',
+      done: agreementsCompletedHub,
+      active: applicationApproved && kycCompletedHub && !agreementsCompletedHub,
+    },
+    {
+      key: 'PAY',
+      label: 'Payment',
+      section: 'PAYMENTS',
+      done: paymentsSettledHub && duePaymentsCountHub === 0,
+      active: applicationApproved && agreementsCompletedHub && !(paymentsSettledHub && duePaymentsCountHub === 0),
+    },
+    {
+      key: 'MOV',
+      label: 'Move-In',
+      section: 'PROGRESS',
+      done: moveInCompletedHub,
+      active: paymentsSettledHub && !moveInCompletedHub,
+    },
+  ];
+
+  const nextActionHub: {
+    title: string;
+    subtitle: string;
+    cta: string;
+    section: PortalSection;
+    tone: 'teal' | 'navy' | 'amber';
+  } = (() => {
+    if (sentInvitationGroups.length > 0 || validatedTokenPreview) {
+      return {
+        title: 'Property Invitation Received',
+        subtitle: 'Tap to review and accept your official invitation to apply.',
+        cta: 'Review Invitation',
+        section: 'APPLICATION',
+        tone: 'amber',
+      };
+    }
+    if (!activeApplicationId && applications.length === 0) {
+      return {
+        title: 'Start Your Tenancy Application',
+        subtitle: 'Search verified properties and submit an application in minutes.',
+        cta: 'Apply Now',
+        section: 'APPLICATION',
+        tone: 'teal',
+      };
+    }
+    if (!applicationApproved) {
+      return {
+        title: `Application ${applicationStatus ? humanizeKey(applicationStatus) : 'In Review'}`,
+        subtitle: 'Track verification progress or review submitted details.',
+        cta: 'View Status',
+        section: 'APPLICATION',
+        tone: 'navy',
+      };
+    }
+    if (openKycRequests.length > 0) {
+      return {
+        title: `${openKycRequests.length} KYC Document${openKycRequests.length > 1 ? 's' : ''} Requested`,
+        subtitle: 'Upload your requested ID or proof documents to keep onboarding moving.',
+        cta: 'Upload KYC',
+        section: 'KYC',
+        tone: 'amber',
+      };
+    }
+    if (agreementsActionNeededHub || (rawAgreementsHub.length > 0 && !agreementsCompletedHub)) {
+      return {
+        title: 'Tenancy Agreement Waiting',
+        subtitle: 'Download, sign, or acknowledge your agreement to unlock payments.',
+        cta: 'Open Agreements',
+        section: 'AGREEMENTS',
+        tone: 'teal',
+      };
+    }
+    if (duePaymentsCountHub > 0) {
+      return {
+        title: `${duePaymentsCountHub} Payment${duePaymentsCountHub > 1 ? 's' : ''} Pending`,
+        subtitle: 'Complete deposit, lease, or monthly rent securely online.',
+        cta: 'Pay Now',
+        section: 'PAYMENTS',
+        tone: 'amber',
+      };
+    }
+    if (pendingHandoverHubCount > 0) {
+      return {
+        title: 'Confirm Key Handover',
+        subtitle: 'Acknowledge received keys and access devices for your unit.',
+        cta: 'Verify Keys',
+        section: 'PROGRESS',
+        tone: 'teal',
+      };
+    }
+    return {
+      title: 'Everything Is Up to Date',
+      subtitle: 'Manage maintenance tickets, rent receipts, or lease renewals anytime.',
+      cta: 'Move-In & Keys',
+      section: 'PROGRESS',
+      tone: 'teal',
+    };
+  })();
+
+  const hubServices: Array<{
+    id: PortalSection;
+    title: string;
+    subtitle: string;
+    badge?: string;
+    badgeTone?: 'teal' | 'amber' | 'navy' | 'muted';
+    icon: 'fileText' | 'inbox' | 'check' | 'creditCard' | 'key' | 'tool' | 'calendar' | 'send';
+    iconTint: string;
+    iconBg: string;
+  }> = [
+    {
+      id: 'APPLICATION',
+      title: 'My Application',
+      subtitle: activeApplicationId ? `App #${activeApplicationId}` : 'Apply & track',
+      badge: applicationStatus ? humanizeKey(applicationStatus) : 'Start',
+      badgeTone: applicationApproved ? 'teal' : activeApplicationId ? 'navy' : 'muted',
+      icon: 'fileText',
+      iconTint: '#17365D',
+      iconBg: '#EEF4FA',
+    },
+    {
+      id: 'KYC',
+      title: 'KYC & Docs',
+      subtitle: `${documentRecords.length} uploaded`,
+      badge: openKycRequests.length > 0 ? `${openKycRequests.length} Needed` : kycCompletedHub ? 'Verified' : 'Status',
+      badgeTone: openKycRequests.length > 0 ? 'amber' : kycCompletedHub ? 'teal' : 'muted',
+      icon: 'inbox',
+      iconTint: '#940106',
+      iconBg: '#FDF2F2',
+    },
+    {
+      id: 'AGREEMENTS',
+      title: 'Agreements',
+      subtitle: rawAgreementsHub.length > 0 ? `${rawAgreementsHub.length} document${rawAgreementsHub.length > 1 ? 's' : ''}` : 'Review & sign',
+      badge: agreementsCompletedHub ? 'Signed' : agreementsActionNeededHub ? 'Action' : 'View',
+      badgeTone: agreementsCompletedHub ? 'teal' : agreementsActionNeededHub ? 'amber' : 'muted',
+      icon: 'check',
+      iconTint: '#17365D',
+      iconBg: '#EEF4FA',
+    },
+    {
+      id: 'PAYMENTS',
+      title: 'Payments & Rent',
+      subtitle: duePaymentsCountHub > 0 ? `${duePaymentsCountHub} item${duePaymentsCountHub > 1 ? 's' : ''} due` : 'Schedule & history',
+      badge: duePaymentsCountHub > 0 ? 'Due' : paymentsSettledHub ? 'Paid' : 'Open',
+      badgeTone: duePaymentsCountHub > 0 ? 'amber' : paymentsSettledHub ? 'teal' : 'muted',
+      icon: 'creditCard',
+      iconTint: '#940106',
+      iconBg: '#FDF2F2',
+    },
+    {
+      id: 'PROGRESS',
+      title: 'Move-In & Keys',
+      subtitle: pendingHandoverHubCount > 0 ? 'Handover pending' : 'Readiness & log',
+      badge: moveInCompletedHub ? 'Ready' : pendingHandoverHubCount > 0 ? 'Ack Keys' : 'Stage',
+      badgeTone: moveInCompletedHub ? 'teal' : pendingHandoverHubCount > 0 ? 'amber' : 'navy',
+      icon: 'key',
+      iconTint: '#17365D',
+      iconBg: '#EEF4FA',
+    },
+    {
+      id: 'MAINTENANCE',
+      title: 'Maintenance',
+      subtitle: 'Report unit issue',
+      badge: maintenanceList.length > 0 ? `${maintenanceList.length} Tickets` : 'New',
+      badgeTone: maintenanceList.length > 0 ? 'navy' : 'muted',
+      icon: 'tool',
+      iconTint: '#B45309',
+      iconBg: '#FEF3C7',
+    },
+    {
+      id: 'RENEWAL',
+      title: 'Lease Renewal',
+      subtitle: 'Extend your stay',
+      badge: renewalList.length > 0 ? `${renewalList.length} Sent` : 'Request',
+      badgeTone: renewalList.length > 0 ? 'teal' : 'muted',
+      icon: 'calendar',
+      iconTint: '#17365D',
+      iconBg: '#EEF4FA',
+    },
+    {
+      id: 'VACATE',
+      title: 'Notice to Vacate',
+      subtitle: 'Move-out request',
+      badge: vacateList.length > 0 ? `${vacateList.length} Active` : 'Submit',
+      badgeTone: vacateList.length > 0 ? 'amber' : 'muted',
+      icon: 'send',
+      iconTint: '#B91C1C',
+      iconBg: '#FEE2E2',
+    },
+  ];
 
   return (
     <View style={styles.screenRoot}>
@@ -1709,46 +2587,89 @@ export function MyTenancyScreen() {
           {
             paddingTop: hasStackHeader
               ? spacing.md
-              : Math.max(insets.top + spacing.sm, Platform.select({ ios: 54, default: 24 })),
+              : Math.max(insets.top + spacing.sm, Platform.select({ ios: 54, default: 22 })),
           },
         ]}>
-        <View style={styles.header}>
-          <View style={styles.brandRow}>
-            <View style={styles.brandDot} />
-            <AppText variant="caption" color={colors.primary} style={styles.eyebrow}>
-              CUSTOMER PORTAL
-            </AppText>
-          </View>
-          <AppText variant="h2" color={colors.ink} style={styles.title}>Tenant Portal</AppText>
-          <AppText variant="body" color={colors.muted} style={styles.headerSubtitle}>
-            View your application, documents and tenancy progress.
-          </AppText>
-        </View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.portalTabs}>
-          {PORTAL_SECTIONS.map(section => {
-            const selected = activeSection === section.id;
-            return (
-              <Pressable
-                key={section.id}
-                onPress={() => setActiveSection(section.id)}
-                style={[styles.portalTab, selected && styles.portalTabSelected]}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={section.title}>
-                <Icon name={section.icon} size={14} color={selected ? colors.primary : colors.muted} />
-                <AppText
-                  variant="caption"
-                  color={selected ? colors.primary : colors.body}
-                  style={[styles.portalTabText, selected && styles.portalTabTextSelected]}>
-                  {section.title}
+        <View style={styles.topAppBarRow}>
+          <View style={{ flex: 1 }}>
+            {activeSection === 'OVERVIEW' ? (
+              <>
+                <View style={styles.brandRow}>
+                  <View style={styles.brandDot} />
+                  <AppText variant="caption" color="#86EFDC" style={styles.eyebrow}>
+                    INFONEST RESIDENT HUB
+                  </AppText>
+                </View>
+                <AppText variant="h2" color="#FFFFFF" style={styles.title}>
+                  Hello, {firstName}
                 </AppText>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                <AppText variant="caption" color="#CBD5E1" style={styles.headerSubtitle} numberOfLines={1}>
+                  Manage your home, KYC, agreements & payments
+                </AppText>
+              </>
+            ) : (
+              <View style={styles.subHeaderRow}>
+                <Pressable
+                  onPress={() => setActiveSection('OVERVIEW')}
+                  style={styles.backToHubPill}
+                  accessibilityRole="button"
+                  accessibilityLabel="Back to Tenant Hub">
+                  <Icon name="chevronLeft" size={16} color="#FFFFFF" />
+                  <AppText variant="caption" color="#FFFFFF" style={styles.backToHubText}>
+                    Hub
+                  </AppText>
+                </Pressable>
+                <View style={{ flex: 1 }}>
+                  <AppText variant="caption" color="#86EFDC" style={styles.eyebrow}>
+                    TENANT PORTAL
+                  </AppText>
+                  <AppText variant="h3" color="#FFFFFF" numberOfLines={1} style={{ fontWeight: '800' }}>
+                    {activeSectionMeta?.title ?? 'Tenancy'}
+                  </AppText>
+                </View>
+              </View>
+            )}
+          </View>
+          <Pressable
+            onPress={handleRefresh}
+            style={styles.headerRefreshBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh tenant portal">
+            {refreshing || loading ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Icon name="refresh" size={17} color="#FFFFFF" />
+            )}
+          </Pressable>
+        </View>
+
+        {activeSection !== 'OVERVIEW' ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.portalTabs}>
+            {PORTAL_SECTIONS.map(section => {
+              const selected = activeSection === section.id;
+              return (
+                <Pressable
+                  key={section.id}
+                  onPress={() => setActiveSection(section.id)}
+                  style={[styles.portalTab, selected && styles.portalTabSelected]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={section.title}>
+                  <Icon name={section.icon} size={13} color={selected ? '#17365D' : '#CBD5E1'} />
+                  <AppText
+                    variant="caption"
+                    color={selected ? '#17365D' : '#E2E8F0'}
+                    style={[styles.portalTabText, selected && styles.portalTabTextSelected]}>
+                    {section.shortTitle}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
       </View>
 
       <Screen
@@ -1759,19 +2680,295 @@ export function MyTenancyScreen() {
           paddingBottom: Math.max(insets.bottom + 96, spacing.xxl),
           paddingHorizontal: spacing.md,
         }}>
-      {!selectedInvitation && !user.onboardingId && applications.length === 0 && !loading && !errors.application ? (
-        <View style={styles.accountNotice}>
-          <Icon name="alert" size={18} color={colors.warning} />
-          <AppText variant="caption" color={colors.body} style={styles.accountNoticeText}>
-            Your account has no tenant application yet. Applications will appear here after submission.
-          </AppText>
-        </View>
-      ) : null}
       {errors.screen ? (
         <View style={styles.errorBox}>
           <AppText variant="caption" color={colors.error}>{errors.screen}</AppText>
           <Button label="Retry" variant="outline" onPress={handleRefresh} fullWidth={false} style={styles.smallButton} />
         </View>
+      ) : null}
+
+      {activeSection === 'OVERVIEW' ? (
+        <>
+          {/* Pending Invitation Alert on Overview Hub */}
+          {sentInvitationGroups.length > 0 || validatedTokenPreview ? (
+            <Pressable
+              onPress={() => setActiveSection('APPLICATION')}
+              style={styles.hubInviteBanner}
+              accessibilityRole="button"
+              accessibilityLabel="View pending property invitation">
+              <View style={styles.hubInviteIcon}>
+                <Icon name="bell" size={18} color="#B45309" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="label" color="#78350F" style={{ fontWeight: '800' }}>
+                  {validatedTokenPreview
+                    ? 'Invitation Link Ready to Accept'
+                    : `${sentInvitationGroups.length} Property Invitation${sentInvitationGroups.length > 1 ? 's' : ''} Pending`}
+                </AppText>
+                <AppText variant="caption" color="#92400E" numberOfLines={2}>
+                  Tap to review property terms and accept your invitation.
+                </AppText>
+              </View>
+              <Icon name="chevronRight" size={18} color="#B45309" />
+            </Pressable>
+          ) : null}
+
+          {/* Multi-Application Switcher right inside Overview Hub */}
+          {applications.length > 1 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.hubAppSwitcher}>
+              {applications.map((record, index) => {
+                const id = getValue(record, ['applicationId', 'id']);
+                if (!id) return null;
+                const selected = id === activeApplicationId;
+                const st = getValue(record, ['status', 'applicationStatus']);
+                return (
+                  <Pressable
+                    key={`hub-app-${id}-${index}`}
+                    onPress={() => handleSelectApplication(id)}
+                    style={[styles.hubAppChip, selected && styles.hubAppChipSelected]}>
+                    <View style={[styles.hubAppChipDot, selected && { backgroundColor: '#940106' }]} />
+                    <AppText
+                      variant="caption"
+                      color={selected ? '#FFFFFF' : '#17365D'}
+                      style={{ fontWeight: '700', fontSize: 11.5 }}>
+                      #{id}{st ? ` · ${humanizeKey(st)}` : ''}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
+          {/* Main Residency Status Card */}
+          <View style={styles.residencyCard}>
+            <View style={styles.residencyCardTop}>
+              <View style={{ flex: 1 }}>
+                <View style={styles.residencyTagRow}>
+                  {propertyTypeDisplay ? (
+                    <View style={[styles.residencyTypeTag, propertyTypeDisplay === 'LEASE' && styles.residencyTypeTagTeal]}>
+                      <AppText
+                        variant="caption"
+                        color={propertyTypeDisplay === 'LEASE' ? '#940106' : '#17365D'}
+                        style={{ fontSize: 10, fontWeight: '800', letterSpacing: 0.5 }}>
+                        {propertyTypeDisplay}
+                      </AppText>
+                    </View>
+                  ) : null}
+                  <AppText variant="caption" color="#64748B" style={{ fontWeight: '700' }}>
+                    {effectiveOnboardingId
+                      ? `Tenancy #${effectiveOnboardingId}`
+                      : activeApplicationId
+                        ? `Application #${activeApplicationId}`
+                        : 'Getting Started'}
+                  </AppText>
+                </View>
+                <AppText variant="h3" color="#0F172A" style={styles.residencyTitle} numberOfLines={2}>
+                  {propertyTitleDisplay}
+                </AppText>
+              </View>
+              <View
+                style={[
+                  styles.residencyStatusPill,
+                  applicationApproved
+                    ? { backgroundColor: '#FDF2F2', borderColor: '#CBEAE3' }
+                    : applicationStatus
+                      ? { backgroundColor: '#EEF4FA', borderColor: '#DCE5F0' }
+                      : { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' },
+                ]}>
+                <AppText
+                  variant="caption"
+                  color={applicationApproved ? '#940106' : applicationStatus ? '#17365D' : '#64748B'}
+                  style={{ fontSize: 10.5, fontWeight: '800' }}>
+                  {applicationStatus ? humanizeKey(applicationStatus) : 'NEW'}
+                </AppText>
+              </View>
+            </View>
+
+            {/* 3 Clean Glance Stats */}
+            <View style={styles.residencyStatsRow}>
+              <View style={styles.residencyStatBox}>
+                <AppText variant="caption" color="#64748B" style={styles.residencyStatLabel}>Move-In</AppText>
+                <AppText variant="caption" color="#0F172A" style={styles.residencyStatValue} numberOfLines={1}>
+                  {moveInDateDisplay}
+                </AppText>
+              </View>
+              <View style={styles.residencyStatBox}>
+                <AppText variant="caption" color="#64748B" style={styles.residencyStatLabel}>Duration</AppText>
+                <AppText variant="caption" color="#0F172A" style={styles.residencyStatValue} numberOfLines={1}>
+                  {durationDisplay}
+                </AppText>
+              </View>
+              <View style={styles.residencyStatBox}>
+                <AppText variant="caption" color="#64748B" style={styles.residencyStatLabel}>Occupancy</AppText>
+                <AppText variant="caption" color="#0F172A" style={styles.residencyStatValue} numberOfLines={1}>
+                  {occupantsDisplay}
+                </AppText>
+              </View>
+            </View>
+
+            {/* Interactive 5-Step Onboarding Journey Bar */}
+            <View style={styles.journeyWrap}>
+              <View style={styles.journeyHeader}>
+                <AppText variant="caption" color="#64748B" style={{ fontSize: 10.5, fontWeight: '800', letterSpacing: 0.6 }}>
+                  ONBOARDING JOURNEY · TAP ANY STEP
+                </AppText>
+              </View>
+              <View style={styles.journeyStepsRow}>
+                {journeyStepsHub.map(step => (
+                  <Pressable
+                    key={step.key}
+                    onPress={() => setActiveSection(step.section)}
+                    style={styles.journeyStepItem}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open ${step.label}`}>
+                    <View
+                      style={[
+                        styles.journeyCircle,
+                        step.done && styles.journeyCircleDone,
+                        step.active && styles.journeyCircleActive,
+                      ]}>
+                      {step.done ? (
+                        <Icon name="check" size={12} color="#FFFFFF" strokeWidth={2.5} />
+                      ) : (
+                        <View
+                          style={[
+                            styles.journeyInnerDot,
+                            step.active && { backgroundColor: '#940106' },
+                          ]}
+                        />
+                      )}
+                    </View>
+                    <AppText
+                      variant="caption"
+                      numberOfLines={1}
+                      color={step.done ? '#940106' : step.active ? '#17365D' : '#64748B'}
+                      style={{ fontSize: 10, fontWeight: step.active || step.done ? '800' : '600', marginTop: 4 }}>
+                      {step.label}
+                    </AppText>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            {/* Smart Recommended Next Action Banner */}
+            <Pressable
+              onPress={() => {
+                if (!activeApplicationId && applications.length === 0 && nextActionHub.section === 'APPLICATION') {
+                  setShowNewApplication(true);
+                }
+                setActiveSection(nextActionHub.section);
+              }}
+              style={[
+                styles.nextActionBanner,
+                nextActionHub.tone === 'amber'
+                  ? styles.nextActionAmber
+                  : nextActionHub.tone === 'navy'
+                    ? styles.nextActionNavy
+                    : styles.nextActionTeal,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={nextActionHub.cta}>
+              <View style={{ flex: 1 }}>
+                <AppText
+                  variant="label"
+                  color={nextActionHub.tone === 'amber' ? '#78350F' : nextActionHub.tone === 'navy' ? '#17365D' : '#0F5132'}
+                  style={{ fontWeight: '800', fontSize: 13 }}>
+                  {nextActionHub.title}
+                </AppText>
+                <AppText
+                  variant="caption"
+                  color={nextActionHub.tone === 'amber' ? '#92400E' : nextActionHub.tone === 'navy' ? '#334155' : '#940106'}
+                  style={{ marginTop: 2, lineHeight: 16 }}>
+                  {nextActionHub.subtitle}
+                </AppText>
+              </View>
+              <View
+                style={[
+                  styles.nextActionCtaPill,
+                  nextActionHub.tone === 'amber'
+                    ? { backgroundColor: '#D97706' }
+                    : nextActionHub.tone === 'navy'
+                      ? { backgroundColor: '#17365D' }
+                      : { backgroundColor: '#940106' },
+                ]}>
+                <AppText variant="caption" color="#FFFFFF" style={{ fontWeight: '800', fontSize: 11 }}>
+                  {nextActionHub.cta}
+                </AppText>
+                <Icon name="arrowRight" size={12} color="#FFFFFF" />
+              </View>
+            </Pressable>
+          </View>
+
+          {/* App Services 2-Column Grid */}
+          <View style={styles.hubSectionHeader}>
+            <View style={styles.hubSectionBar} />
+            <AppText variant="h3" color="#0F172A" style={{ fontWeight: '800', fontSize: 16 }}>
+              Tenancy Services
+            </AppText>
+          </View>
+          <View style={styles.serviceGrid}>
+            {hubServices.map(service => {
+              const badgeColors =
+                service.badgeTone === 'teal'
+                  ? { bg: '#FDF2F2', fg: '#940106' }
+                  : service.badgeTone === 'amber'
+                    ? { bg: '#FEF3C7', fg: '#B45309' }
+                    : service.badgeTone === 'navy'
+                      ? { bg: '#EEF4FA', fg: '#17365D' }
+                      : { bg: '#F1F5F9', fg: '#64748B' };
+              return (
+                <Pressable
+                  key={service.id}
+                  onPress={() => setActiveSection(service.id)}
+                  style={({ pressed }) => [styles.serviceTile, pressed && { opacity: 0.88 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={service.title}>
+                  <View style={styles.serviceTileTop}>
+                    <View style={[styles.serviceIconSquircle, { backgroundColor: service.iconBg }]}>
+                      <Icon name={service.icon} size={19} color={service.iconTint} />
+                    </View>
+                    {service.badge ? (
+                      <View style={[styles.serviceMicroBadge, { backgroundColor: badgeColors.bg }]}>
+                        <AppText variant="caption" color={badgeColors.fg} style={{ fontSize: 9.5, fontWeight: '800' }} numberOfLines={1}>
+                          {service.badge}
+                        </AppText>
+                      </View>
+                    ) : null}
+                  </View>
+                  <AppText variant="label" color="#0F172A" style={styles.serviceTileTitle} numberOfLines={1}>
+                    {service.title}
+                  </AppText>
+                  <AppText variant="caption" color="#64748B" style={styles.serviceTileSub} numberOfLines={1}>
+                    {service.subtitle}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* Compact Account & Profile Row */}
+          <Pressable
+            onPress={() => setActiveSection('SETTINGS')}
+            style={styles.hubAccountRow}
+            accessibilityRole="button"
+            accessibilityLabel="Account & Tenancy Details">
+            <View style={[styles.serviceIconSquircle, { backgroundColor: '#EEF4FA' }]}>
+              <Icon name="user" size={18} color="#17365D" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="label" color="#0F172A" style={{ fontWeight: '800' }}>
+                Account & Tenancy Details
+              </AppText>
+              <AppText variant="caption" color="#64748B" numberOfLines={1}>
+                {user.email || user.phone || 'Customer Profile'} · ID {effectiveOnboardingId || activeApplicationId || '—'}
+              </AppText>
+            </View>
+            <Icon name="chevronRight" size={18} color="#64748B" />
+          </Pressable>
+        </>
       ) : null}
 
       {activeSection === 'APPLICATION' ? (
@@ -1836,6 +3033,72 @@ export function MyTenancyScreen() {
               ) : null}
             </Card>
           ) : null}
+          {/* Validated Deep-Link / Notification Invitation Preview */}
+          {validatedTokenPreview && !selectedInvitation ? (
+            <Card style={[styles.mainCard, { borderColor: '#2563EB', borderWidth: 1.5, backgroundColor: '#F8FAFC' }]}>
+              <SectionTitle title="Invitation Link" subtitle="Review invitation details before accepting" icon="inbox" />
+              {validatedTokenLoading ? (
+                <AppText variant="caption" color={colors.muted}>Validating invitation token…</AppText>
+              ) : validatedTokenError ? (
+                <View style={styles.errorBox}>
+                  <AppText variant="caption" color={colors.error}>{validatedTokenError}</AppText>
+                </View>
+              ) : validatedTokenPreview.invitation ? (() => {
+                const inv = validatedTokenPreview.invitation!;
+                const isExpired = inv.status.toUpperCase() === 'EXPIRED' || (!!inv.expiresAt && !Number.isNaN(Date.parse(inv.expiresAt)) && Date.parse(inv.expiresAt) < Date.now());
+                return (
+                  <View style={{ gap: 6 }}>
+                    <AppText variant="label" color={colors.ink}>
+                      {inv.propertyTitle || `Property #${inv.propertyId}`} ({inv.propertyType || 'RENT'})
+                    </AppText>
+                    {inv.propertyLocation ? (
+                      <AppText variant="caption" color={colors.muted}>{inv.propertyLocation}</AppText>
+                    ) : null}
+                    <AppText variant="caption" color={colors.muted}>
+                      Ref: {inv.invitationReference}
+                      {inv.expiresAt ? ` · Expires ${inv.expiresAt.slice(0, 10)}` : ''}
+                    </AppText>
+                    {inv.message ? (
+                      <AppText variant="caption" color={colors.body}>"{inv.message}"</AppText>
+                    ) : null}
+                    {isExpired ? (
+                      <AppText variant="caption" color={colors.error} style={{ fontWeight: '700' }}>
+                        This invitation has expired.
+                      </AppText>
+                    ) : null}
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                      <Button
+                        label="Accept Invitation"
+                        onPress={() => handleAcceptInvitationToken(validatedTokenPreview.token)}
+                        loading={!!pendingInvitationAcceptance}
+                        disabled={isExpired || !!pendingInvitationAcceptance}
+                        style={{ flex: 1 }}
+                      />
+                      <Button
+                        label="Dismiss"
+                        variant="outline"
+                        fullWidth={false}
+                        onPress={() => setValidatedTokenPreview(null)}
+                      />
+                    </View>
+                  </View>
+                );
+              })() : (
+                <Button
+                  label="Accept Invitation"
+                  onPress={() => handleAcceptInvitationToken(validatedTokenPreview.token)}
+                />
+              )}
+            </Card>
+          ) : null}
+
+          {errors.invitations ? (
+            <View style={styles.errorBox}>
+              <AppText variant="caption" color={colors.error}>{errors.invitations}</AppText>
+              <Button label="Retry" variant="outline" onPress={handleRefresh} fullWidth={false} style={styles.smallButton} />
+            </View>
+          ) : null}
+
           {/* Pending Invitations Banner (API 5 & 6) */}
           {!selectedInvitation && sentInvitationGroups.length > 0 ? (
             <Card style={[styles.mainCard, { borderColor: '#F59E0B', borderWidth: 1.5, backgroundColor: '#FFFBEB' }]}>
@@ -1850,9 +3113,18 @@ export function MyTenancyScreen() {
               </AppText>
               {sentInvitationGroups.map(group => {
                 const invitation = group.primary;
+                const invExpired =
+                  invitation.status.toUpperCase() === 'EXPIRED' ||
+                  (!!invitation.expiresAt &&
+                    !Number.isNaN(Date.parse(invitation.expiresAt)) &&
+                    Date.parse(invitation.expiresAt) < Date.now());
+                const invPrice =
+                  invitation.propertyType === 'LEASE'
+                    ? invitation.leaseAmount ?? invitation.monthlyRent
+                    : invitation.monthlyRent ?? invitation.leaseAmount;
                 return (
                   <View key={`invitation-property-${group.key}`} style={{ backgroundColor: '#FFFFFF', padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: '#FDE68A', marginBottom: spacing.sm }}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 6, flexWrap: 'wrap' }}>
                       <AppText variant="label" color={colors.ink}>
                         Ref: {invitation.invitationReference}
                       </AppText>
@@ -1862,6 +3134,28 @@ export function MyTenancyScreen() {
                         </AppText>
                       </View>
                     </View>
+                    {invitation.propertyTitle || invitation.propertyLocation || invPrice ? (
+                      <View style={{ marginBottom: spacing.xs, gap: 2 }}>
+                        {invitation.propertyTitle ? (
+                          <AppText variant="caption" color={colors.ink} style={{ fontWeight: '700' }}>
+                            {invitation.propertyTitle}
+                            {invPrice ? ` · ₹${invPrice.toLocaleString('en-IN')}` : ''}
+                          </AppText>
+                        ) : null}
+                        {invitation.propertyLocation ? (
+                          <AppText variant="caption" color={colors.muted}>
+                            {invitation.propertyLocation}
+                          </AppText>
+                        ) : null}
+                      </View>
+                    ) : null}
+                    {invitation.expiresAt ? (
+                      <AppText variant="caption" color={invExpired ? colors.error : '#92400E'} style={{ marginBottom: spacing.xs, fontWeight: '600' }}>
+                        {invExpired
+                          ? `Expired on ${invitation.expiresAt.slice(0, 10)}`
+                          : `Expires: ${invitation.expiresAt.slice(0, 10)}`}
+                      </AppText>
+                    ) : null}
                     {group.invitations.length > 1 ? (
                       <AppText variant="caption" color={colors.muted} style={{ marginBottom: spacing.sm }}>
                         {group.invitations.length} invitations are for this property ({group.invitations.map(item => item.invitationReference).join(', ')}). Continuing with the latest: {invitation.invitationReference}.
@@ -1878,10 +3172,10 @@ export function MyTenancyScreen() {
                       </AppText>
                     ) : null}
                     <Button
-                      label="Accept Invitation & Apply"
+                      label={invExpired ? 'Invitation Expired' : 'Accept Invitation & Apply'}
                       onPress={() => handleAcceptInvitation(invitation)}
                       loading={acceptingInvitationId === invitation.invitationId}
-                      disabled={!!acceptingInvitationId || !!pendingInvitationAcceptance}
+                      disabled={invExpired || !!acceptingInvitationId || !!pendingInvitationAcceptance}
                     />
                   </View>
                 );
@@ -1892,25 +3186,36 @@ export function MyTenancyScreen() {
           <Card style={[styles.mainCard, selectedInvitation && { display: 'none' }]}>
             <SectionTitle title="My Application" subtitle="Your submitted tenant applications" icon="fileText" />
             {applications.length > 1 ? (
-              <View style={styles.applicationTabs}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.applicationTabs}>
                 {applications.map((record, index) => {
                   const id = getValue(record, ['applicationId', 'id']);
                   if (!id) return null;
                   const selected = id === activeApplicationId;
+                  const st = getValue(record, ['status', 'applicationStatus']);
+                  const propType = getValue(record, ['propertyType', 'listingType']);
                   return (
                     <Pressable
                       key={`${id}-${index}`}
                       onPress={() => handleSelectApplication(id)}
-                      style={[styles.applicationTab, selected && styles.documentTypeSelected]}
+                      style={[
+                        styles.applicationTab,
+                        selected && { backgroundColor: '#17365D', borderColor: '#17365D' },
+                      ]}
                       accessibilityRole="button"
                       accessibilityState={{ selected }}>
-                      <AppText variant="caption" color={selected ? colors.primary : colors.body}>
-                        {`Application ${id}`}
+                      <AppText
+                        variant="caption"
+                        color={selected ? '#FFFFFF' : '#17365D'}
+                        style={{ fontWeight: selected ? '800' : '700' }}>
+                        {`App #${id}${propType ? ` · ${propType.toUpperCase()}` : ''}${st ? ` · ${humanizeKey(st)}` : ''}`}
                       </AppText>
                     </Pressable>
                   );
                 })}
-              </View>
+              </ScrollView>
             ) : null}
             {errors.application ? (
               <View style={styles.errorBox}>
@@ -1965,9 +3270,9 @@ export function MyTenancyScreen() {
                         { label: 'Income', verified: getValue(applicationRecord, ['incomeVerified']) === 'true' || getValue(applicationRecord, ['incomeVerified']) === '1' || (applicationRecord.incomeVerified === true) },
                         { label: 'Employment', verified: getValue(applicationRecord, ['employmentVerified']) === 'true' || getValue(applicationRecord, ['employmentVerified']) === '1' || (applicationRecord.employmentVerified === true) },
                       ].map((item, idx) => (
-                        <View key={`flag-${idx}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: item.verified ? '#DCFCE7' : '#F1F5F9', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 }}>
-                          <Icon name={item.verified ? 'check' : 'clock'} size={12} color={item.verified ? '#15803D' : '#64748B'} />
-                          <AppText variant="caption" style={{ fontSize: 11, fontWeight: '700', color: item.verified ? '#15803D' : '#64748B' }}>
+                        <View key={`flag-${idx}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: item.verified ? '#FDF2F2' : '#F1F5F9', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 }}>
+                          <Icon name={item.verified ? 'check' : 'clock'} size={12} color={item.verified ? '#940106' : '#64748B'} />
+                          <AppText variant="caption" style={{ fontSize: 11, fontWeight: '700', color: item.verified ? '#940106' : '#64748B' }}>
                             {item.label}: {item.verified ? 'Verified' : 'Pending'}
                           </AppText>
                         </View>
@@ -2012,13 +3317,28 @@ export function MyTenancyScreen() {
 
           {(selectedInvitation || applications.length === 0 || showNewApplication) ? (
             <Card style={styles.mainCard}>
-              <SectionTitle
-                title={selectedInvitation ? 'Tenant application' : 'Apply for a property'}
-                subtitle={selectedInvitation
-                  ? 'Complete your application using this property invitation'
-                  : 'Submit a tenant application'}
-                icon="fileText"
-              />
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <SectionTitle
+                    title={selectedInvitation ? 'Tenant application' : 'Apply for a property'}
+                    subtitle={selectedInvitation
+                      ? 'Complete your application using this property invitation'
+                      : 'Submit a tenant application'}
+                    icon="fileText"
+                  />
+                </View>
+                {(selectedInvitation || showNewApplication) ? (
+                  <Button
+                    label="Cancel"
+                    variant="ghost"
+                    fullWidth={false}
+                    onPress={() => {
+                      setSelectedInvitation(null);
+                      setShowNewApplication(false);
+                    }}
+                  />
+                ) : null}
+              </View>
               {!selectedInvitation ? (
                 <Button
                   label={propertySearchOpen ? 'Close property search' : 'Search property'}
@@ -2053,13 +3373,13 @@ export function MyTenancyScreen() {
                 </View>
               ) : null}
               {selectedInvitation ? (
-                <View style={[styles.selectedProperty, { backgroundColor: '#ECFDF5', borderColor: '#10B981', borderWidth: 1 }]}>
-                  <Icon name="check" size={18} color="#059669" />
+                <View style={[styles.selectedProperty, { backgroundColor: '#FDF2F2', borderColor: '#940106', borderWidth: 1 }]}>
+                  <Icon name="check" size={18} color="#940106" />
                   <View style={{ flex: 1 }}>
-                    <AppText variant="caption" style={{ fontWeight: '800', color: '#065F46' }}>
+                    <AppText variant="caption" style={{ fontWeight: '800', color: '#940106' }}>
                       Applying via Invitation: {selectedInvitation.invitationReference}
                     </AppText>
-                    <AppText variant="caption" color="#047857">
+                    <AppText variant="caption" color="#940106">
                       Property: {selectedInvitation.propertyType || 'RENT'} • ID {selectedInvitation.propertyId}
                     </AppText>
                   </View>
@@ -2201,6 +3521,8 @@ export function MyTenancyScreen() {
                 <TextField
                   label="Intended move-in date"
                   placeholder="YYYY-MM-DD"
+                  pickerMode="date"
+                  minDate={new Date()}
                   value={moveInDate}
                   onChangeText={setMoveInDate}
                   keyboardType="numbers-and-punctuation"
@@ -2213,12 +3535,21 @@ export function MyTenancyScreen() {
                   onChangeText={setExpectedDuration}
                   required
                 />
-                <TextField
-                  label="Preferred for"
-                  placeholder="Family, boys, or girls"
-                  value={preferredFor}
-                  onChangeText={setPreferredFor}
-                />
+                <AppText variant="caption" color={colors.body} style={{ fontWeight: '600', marginBottom: 4 }}>
+                  Preferred for
+                </AppText>
+                <View style={styles.categoryPillsWrap}>
+                  {(['FAMILY', 'BOYS', 'GIRLS'] as const).map(option => (
+                    <Pressable
+                      key={option}
+                      onPress={() => setPreferredFor(option)}
+                      style={[styles.categoryPill, preferredFor === option && styles.categoryPillActive]}>
+                      <AppText variant="caption" color={preferredFor === option ? colors.white : colors.body} style={{ fontWeight: '700' }}>
+                        {humanizeKey(option)}
+                      </AppText>
+                    </Pressable>
+                  ))}
+                </View>
                 <TextField
                   label="Required amenities"
                   placeholder="e.g. Parking, lift, power backup"
@@ -2277,11 +3608,21 @@ export function MyTenancyScreen() {
               </View>
               <View style={styles.formSection}>
                 <SectionTitle title="Employment details" subtitle="Income and employment information" icon="fileText" />
-                <TextField
-                  label="Employment status"
-                  value={employmentStatus}
-                  onChangeText={setEmploymentStatus}
-                />
+                <AppText variant="caption" color={colors.body} style={{ fontWeight: '600', marginBottom: 4 }}>
+                  Employment status
+                </AppText>
+                <View style={styles.categoryPillsWrap}>
+                  {(['EMPLOYED', 'SELF_EMPLOYED', 'BUSINESS', 'STUDENT', 'OTHER'] as const).map(option => (
+                    <Pressable
+                      key={option}
+                      onPress={() => setEmploymentStatus(option)}
+                      style={[styles.categoryPill, employmentStatus === option && styles.categoryPillActive]}>
+                      <AppText variant="caption" color={employmentStatus === option ? colors.white : colors.body} style={{ fontWeight: '700' }}>
+                        {humanizeKey(option)}
+                      </AppText>
+                    </Pressable>
+                  ))}
+                </View>
                 <TextField
                   label="Company / Business"
                   value={companyOrBusinessName}
@@ -2302,11 +3643,21 @@ export function MyTenancyScreen() {
               {selectedInvitation ? (
                 <View style={styles.formSection}>
                   <SectionTitle title="Contact preferences" subtitle="How should we contact you?" icon="shield" />
-                  <TextField
-                    label="Preferred contact method"
-                    value={preferredContactMethod}
-                    onChangeText={setPreferredContactMethod}
-                  />
+                  <AppText variant="caption" color={colors.body} style={{ fontWeight: '600', marginBottom: 4 }}>
+                    Preferred contact method
+                  </AppText>
+                  <View style={styles.categoryPillsWrap}>
+                    {(['PHONE', 'EMAIL', 'SMS', 'WHATSAPP'] as const).map(option => (
+                      <Pressable
+                        key={option}
+                        onPress={() => setPreferredContactMethod(option)}
+                        style={[styles.categoryPill, preferredContactMethod === option && styles.categoryPillActive]}>
+                        <AppText variant="caption" color={preferredContactMethod === option ? colors.white : colors.body} style={{ fontWeight: '700' }}>
+                          {humanizeKey(option)}
+                        </AppText>
+                      </Pressable>
+                    ))}
+                  </View>
                   <TextField
                     label="Alternate contact number"
                     placeholder="10-digit mobile number"
@@ -2338,7 +3689,7 @@ export function MyTenancyScreen() {
                   {privacyConsentAccepted ? <Icon name="check" size={14} color={colors.white} /> : null}
                 </View>
                 <AppText variant="caption" color={colors.body} style={styles.consentText}>
-                  I accept the Privacy Policy (version v1).
+                  I accept the Privacy Policy (version 1.0).
                 </AppText>
               </Pressable>
               <Pressable
@@ -2393,6 +3744,18 @@ export function MyTenancyScreen() {
         ) : (
           <Card style={styles.mainCard}>
             <SectionTitle title="Documents / KYC" subtitle="Uploaded documents and verification status" icon="inbox" />
+            {kycSummary ? (() => {
+              const summaryRec = isRecord(unwrap(kycSummary)) ? (unwrap(kycSummary) as DataRecord) : {};
+              const overallStatus = getKycSummaryStatus(summaryRec);
+              return overallStatus ? (
+                <View style={[styles.noticeBox, { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' }]}>
+                  <Icon name="shield" size={16} color={colors.primary} />
+                  <AppText variant="caption" color={colors.ink} style={{ flex: 1, fontWeight: '700' }}>
+                    Overall KYC Status: {humanizeKey(overallStatus)}
+                  </AppText>
+                </View>
+              ) : null;
+            })() : null}
             {errors.documents ? (
               <View style={styles.errorBox}>
                 <AppText variant="caption" color={colors.error}>{errors.documents}</AppText>
@@ -2421,49 +3784,60 @@ export function MyTenancyScreen() {
                     <Button label="Retry" variant="outline" onPress={handleRefresh} fullWidth={false} style={styles.smallButton} />
                   </View>
                 ) : requestedKycTypes.length === 0 ? (
-                  <AppText variant="caption" color={colors.muted}>
-                    No server-configured document requests were returned. The available general categories may be rejected if they were not requested.
-                  </AppText>
-                ) : null}
-                <View style={styles.documentTypes}>
-                  {kycDocumentTypes.map(option => {
-                    const selected = documentType === option.value;
-                    return (
-                      <Pressable
-                        key={option.value}
-                        onPress={() => setDocumentType(option.value)}
-                        style={[styles.documentType, selected && styles.documentTypeSelected]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}>
-                        <AppText variant="caption" color={selected ? colors.primary : colors.body}>
-                          {option.label}
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                <Pressable
-                  style={styles.pickFile}
-                  onPress={handlePickDocument}
-                  accessibilityRole="button"
-                  accessibilityLabel="Choose a KYC document file">
-                  {selectedFile?.uri && selectedFile.type.startsWith('image/') ? (
-                    <Image source={{ uri: selectedFile.uri }} style={styles.preview} />
-                  ) : (
-                    <View style={styles.pickIcon}><Icon name="fileText" size={22} color={colors.primary} /></View>
-                  )}
-                  <View style={styles.pickText}>
-                    <AppText variant="label" color={colors.ink}>{selectedFile?.name || 'Choose document file'}</AppText>
-                    <AppText variant="caption" color={colors.muted}>PDF, JPEG, or PNG · max 5 MB</AppText>
+                  <View style={[styles.kycLocked, { marginBottom: spacing.sm }]}>
+                    <Icon name="clock" size={22} color={colors.warning} />
+                    <AppText variant="label" color={colors.ink} align="center">
+                      No OPEN KYC request found
+                    </AppText>
+                    <AppText variant="caption" color={colors.muted} align="center">
+                      Property management must send an OPEN KYC request for specific document types before you can upload documents here.
+                    </AppText>
+                    <Button label="Refresh KYC requests" variant="outline" onPress={handleRefresh} loading={refreshing} fullWidth={false} />
                   </View>
-                  <Icon name="chevronRight" size={18} color={colors.primary} />
-                </Pressable>
-                <Button
-                  label="Upload Document"
-                  onPress={handleUpload}
-                  loading={uploading}
-                  disabled={uploading || loading || !activeApplicationId || !documentType || !selectedFile}
-                />
+                ) : null}
+                {requestedKycTypes.length > 0 ? (
+                  <>
+                    <View style={styles.documentTypes}>
+                      {kycDocumentTypes.map(option => {
+                        const selected = documentType === option.value;
+                        return (
+                          <Pressable
+                            key={option.value}
+                            onPress={() => setDocumentType(option.value)}
+                            style={[styles.documentType, selected && styles.documentTypeSelected]}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected }}>
+                            <AppText variant="caption" color={selected ? colors.primary : colors.body}>
+                              {option.label}
+                            </AppText>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <Pressable
+                      style={styles.pickFile}
+                      onPress={handlePickDocument}
+                      accessibilityRole="button"
+                      accessibilityLabel="Choose a KYC document file">
+                      {selectedFile?.uri && selectedFile.type.startsWith('image/') ? (
+                        <Image source={{ uri: selectedFile.uri }} style={styles.preview} />
+                      ) : (
+                        <View style={styles.pickIcon}><Icon name="fileText" size={22} color={colors.primary} /></View>
+                      )}
+                      <View style={styles.pickText}>
+                        <AppText variant="label" color={colors.ink}>{selectedFile?.name || 'Choose document file'}</AppText>
+                        <AppText variant="caption" color={colors.muted}>PDF, JPEG, or PNG · max 5 MB</AppText>
+                      </View>
+                      <Icon name="chevronRight" size={18} color={colors.primary} />
+                    </Pressable>
+                    <Button
+                      label="Upload Document"
+                      onPress={handleUpload}
+                      loading={uploading}
+                      disabled={uploading || loading || !activeApplicationId || !documentType || !selectedFile}
+                    />
+                  </>
+                ) : null}
               </>
             ) : (
               <View style={[styles.kycLocked, { marginTop: spacing.md }]}>
@@ -2484,6 +3858,112 @@ export function MyTenancyScreen() {
       {activeSection === 'PROGRESS' ? (
         <Card style={styles.mainCard}>
           <SectionTitle title="Move-In & Key Handover" subtitle="Live move-in readiness, key handover checklist & onboarding progress" icon="layers" />
+          {/* 5-Step Progress Tracker: Application -> KYC -> Agreement -> Payments -> Move-In */}
+          {(() => {
+            const rawStage = String(
+              getValue(trackerRecord ?? {}, ['currentStage', 'stage']) ??
+              timeline?.currentStage ??
+              onboardingStatus ??
+              'APPLICATION',
+            ).toUpperCase();
+            const steps = [
+              { key: 'APPLICATION', label: 'Application' },
+              { key: 'KYC', label: 'KYC' },
+              { key: 'AGREEMENT', label: 'Agreement' },
+              { key: 'PAYMENT', label: 'Payments' },
+              { key: 'MOVE_IN', label: 'Move-In' },
+            ];
+            const stageIdx =
+              rawStage.includes('COMPLETED') || rawStage.includes('ONBOARDED')
+                ? 5
+                : rawStage.includes('MOVE') || rawStage.includes('HANDOVER')
+                  ? 4
+                  : rawStage.includes('PAY')
+                    ? 3
+                    : rawStage.includes('AGREEMENT')
+                      ? 2
+                      : rawStage.includes('KYC')
+                        ? 1
+                        : 0;
+            const nextActionText =
+              getValue(trackerRecord ?? {}, ['nextAction']) ??
+              timeline?.outstandingTasks?.[0];
+            return (
+              <View style={[styles.recordCard, { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0', marginBottom: 12 }]}>
+                <View style={[styles.recordTitleRow, { marginBottom: 8 }]}>
+                  <AppText variant="caption" color={colors.muted} style={{ fontWeight: '800', letterSpacing: 0.6 }}>
+                    ONBOARDING PROGRESS
+                  </AppText>
+                  <View style={styles.statusBadge}>
+                    <AppText variant="caption" color={colors.primary} style={styles.statusText}>
+                      {humanizeKey(rawStage)}
+                    </AppText>
+                  </View>
+                </View>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {steps.map((step, idx) => {
+                    const completed = idx < stageIdx || stageIdx === 5;
+                    const current = idx === stageIdx;
+                    return (
+                      <View
+                        key={step.key}
+                        style={{
+                          flexGrow: 1,
+                          flexBasis: 60,
+                          alignItems: 'center',
+                          paddingVertical: 8,
+                          paddingHorizontal: 4,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: completed ? '#F5C2C4' : current ? colors.primary : '#E2E8F0',
+                          backgroundColor: completed ? '#FDF2F2' : current ? colors.primaryLight : colors.white,
+                          gap: 4,
+                        }}>
+                        <View
+                          style={{
+                            width: 22,
+                            height: 22,
+                            borderRadius: 11,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            backgroundColor: completed ? '#940106' : current ? colors.primary : '#E2E8F0',
+                          }}>
+                          {completed ? (
+                            <Icon name="check" size={12} color={colors.white} />
+                          ) : (
+                            <AppText variant="caption" color={current ? colors.white : colors.muted} style={{ fontSize: 11, fontWeight: '800' }}>
+                              {idx + 1}
+                            </AppText>
+                          )}
+                        </View>
+                        <AppText
+                          variant="caption"
+                          color={completed ? '#940106' : current ? colors.primary : colors.muted}
+                          numberOfLines={1}
+                          style={{ fontSize: 10.5, fontWeight: '700' }}>
+                          {step.label}
+                        </AppText>
+                      </View>
+                    );
+                  })}
+                </View>
+                {nextActionText ? (
+                  <View style={[styles.noticeBox, { marginTop: 10, marginBottom: 0, backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}>
+                    <Icon name="clock" size={15} color="#2563EB" />
+                    <AppText variant="caption" color="#1E40AF" style={{ flex: 1, fontWeight: '700' }}>
+                      Next Action: {nextActionText}
+                    </AppText>
+                  </View>
+                ) : null}
+              </View>
+            );
+          })()}
+          {moveInStageError ? (
+            <View style={styles.errorBox}>
+              <AppText variant="caption" color={colors.error}>{moveInStageError}</AppText>
+              <Button label="Retry" variant="outline" onPress={loadMoveInStage} fullWidth={false} style={styles.smallButton} />
+            </View>
+          ) : null}
           {/* Live Move-In Stage Readiness Banner */}
           {moveInStage ? (
             <View
@@ -2492,13 +3972,13 @@ export function MyTenancyScreen() {
                 {
                   borderColor:
                     String(moveInStage.stage || moveInStage.status) === 'READY_FOR_MOVE_IN'
-                      ? '#86EFAC'
+                      ? '#F5C2C4'
                       : String(moveInStage.stage || moveInStage.status) === 'COMPLETED'
                         ? '#93C5FD'
                         : '#FED7AA',
                   backgroundColor:
                     String(moveInStage.stage || moveInStage.status) === 'READY_FOR_MOVE_IN'
-                      ? '#F0FDF4'
+                      ? '#FDF2F2'
                       : String(moveInStage.stage || moveInStage.status) === 'COMPLETED'
                         ? '#EFF6FF'
                         : '#FFFBEB',
@@ -2518,7 +3998,7 @@ export function MyTenancyScreen() {
                     size={18}
                     color={
                       String(moveInStage.stage || moveInStage.status) === 'READY_FOR_MOVE_IN'
-                        ? '#16A34A'
+                        ? '#940106'
                         : String(moveInStage.stage || moveInStage.status) === 'COMPLETED'
                           ? '#2563EB'
                           : '#D97706'
@@ -2528,7 +4008,7 @@ export function MyTenancyScreen() {
                     variant="label"
                     color={
                       String(moveInStage.stage || moveInStage.status) === 'READY_FOR_MOVE_IN'
-                        ? '#166534'
+                        ? '#940106'
                         : String(moveInStage.stage || moveInStage.status) === 'COMPLETED'
                           ? '#1E40AF'
                           : '#92400E'
@@ -2550,18 +4030,37 @@ export function MyTenancyScreen() {
                 variant="caption"
                 color={
                   String(moveInStage.stage || moveInStage.status) === 'READY_FOR_MOVE_IN'
-                    ? '#166534'
+                    ? '#940106'
                     : String(moveInStage.stage || moveInStage.status) === 'COMPLETED'
                       ? '#1E40AF'
                       : '#92400E'
                 }
                 style={{ marginTop: 4 }}>
-                {String(moveInStage.stage || moveInStage.status) === 'READY_FOR_MOVE_IN'
-                  ? 'All agreements verified and initial payments cleared. You are clear for physical move-in and key handover.'
+                {String(moveInStage.stage || moveInStage.status) === 'READY_FOR_MOVE_IN' || moveInStage.eligible === true
+                  ? 'All payments & agreements complete. Waiting for admin/staff key handover confirmation.'
                   : String(moveInStage.stage || moveInStage.status) === 'COMPLETED'
                     ? 'Physical handover and move-in completed. Welcome home!'
-                    : 'Move-in is locked until your application is approved, agreements are verified, deposit is paid, and first rent/lease payment is cleared.'}
+                    : String(moveInStage.message || 'Move-in is locked until your application is approved, agreements are verified, deposit is paid, and first rent/lease payment is cleared.')}
               </AppText>
+              {String(moveInStage.stage || moveInStage.status) === 'COMPLETED' ? (
+                <View style={{ marginTop: 8, gap: 3 }}>
+                  {moveInStage.moveInDate ? (
+                    <AppText variant="caption" color="#1E40AF">
+                      Move-in date: {String(moveInStage.moveInDate)}
+                    </AppText>
+                  ) : null}
+                  {moveInStage.completedAt ? (
+                    <AppText variant="caption" color="#1E40AF">
+                      Completed at: {String(moveInStage.completedAt)}
+                    </AppText>
+                  ) : null}
+                  {moveInStage.handoverNotes ? (
+                    <AppText variant="caption" color="#1E40AF">
+                      Handover notes: {String(moveInStage.handoverNotes)}
+                    </AppText>
+                  ) : null}
+                </View>
+              ) : null}
               {Array.isArray(moveInStage.blockedReasons) && moveInStage.blockedReasons.length > 0 ? (
                 <View style={{ marginTop: 6 }}>
                   {(moveInStage.blockedReasons as string[]).map((reason, idx) => (
@@ -2807,17 +4306,12 @@ export function MyTenancyScreen() {
                       const agreementType = getValue(record, ['agreementType']);
                       const selectedAgreementFile = agreementFiles[agreementId];
                       const busy = agreementActionId === agreementId;
-                      const rawStatus = String(getValue(combined, ['status', 'agreementStatus', 'submissionStatus', 'decision']) || '').toUpperCase();
-                      const isAcknowledged =
-                        rawStatus === 'ACKNOWLEDGED' ||
-                        Boolean(getValue(combined, ['userAcknowledged', 'acknowledged'])) ||
-                        String(getValue(combined, ['userAcknowledged']) ?? '').toLowerCase() === 'true';
-                      const effectiveStatus = isAcknowledged ? 'ACKNOWLEDGED' : rawStatus;
+                      const effectiveStatus = extractTenantAgreementStatus(combined);
                       const remarks = getValue(combined, ['remarks', 'reviewRemarks', 'adminRemarks', 'rejectionReason']);
 
                       const badgeStyle =
                         effectiveStatus === 'VERIFIED' || effectiveStatus === 'ACKNOWLEDGED'
-                          ? { backgroundColor: '#DCFCE7', borderColor: '#BBF7D0' }
+                          ? { backgroundColor: '#FDF2F2', borderColor: '#F5C2C4' }
                           : effectiveStatus === 'AVAILABLE_TO_USER'
                             ? { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }
                             : effectiveStatus === 'USER_DRAFT'
@@ -2832,7 +4326,7 @@ export function MyTenancyScreen() {
 
                       const badgeTextColor =
                         effectiveStatus === 'VERIFIED' || effectiveStatus === 'ACKNOWLEDGED'
-                          ? '#15803D'
+                          ? '#940106'
                           : effectiveStatus === 'AVAILABLE_TO_USER'
                             ? '#1D4ED8'
                             : effectiveStatus === 'USER_DRAFT'
@@ -2924,26 +4418,26 @@ export function MyTenancyScreen() {
                               </View>
                             </View>
                           ) : effectiveStatus === 'VERIFIED' ? (
-                            <View style={[styles.noticeBox, { backgroundColor: '#DCFCE7', borderColor: '#BBF7D0' }]}>
-                              <Icon name="check" size={18} color="#16A34A" />
+                            <View style={[styles.noticeBox, { backgroundColor: '#FDF2F2', borderColor: '#F5C2C4' }]}>
+                              <Icon name="check" size={18} color="#940106" />
                               <View style={{ flex: 1 }}>
-                                <AppText variant="caption" style={{ fontWeight: '700', color: '#166534' }}>Step 4: Verified by Admin</AppText>
+                                <AppText variant="caption" style={{ fontWeight: '700', color: '#940106' }}>Step 4: Verified by Admin</AppText>
                                 {remarks ? (
-                                  <AppText variant="caption" color="#14532D" style={{ marginTop: 2 }}>
+                                  <AppText variant="caption" color="#940106" style={{ marginTop: 2 }}>
                                     Remarks: {remarks}
                                   </AppText>
                                 ) : null}
-                                <AppText variant="caption" color="#14532D" style={{ marginTop: 2 }}>
+                                <AppText variant="caption" color="#940106" style={{ marginTop: 2 }}>
                                   Admin has verified your agreement! Please acknowledge below to finalize your onboarding.
                                 </AppText>
                               </View>
                             </View>
                           ) : effectiveStatus === 'ACKNOWLEDGED' ? (
-                            <View style={[styles.noticeBox, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' }]}>
-                              <Icon name="check" size={18} color="#059669" />
+                            <View style={[styles.noticeBox, { backgroundColor: '#FDF2F2', borderColor: '#F5C2C4' }]}>
+                              <Icon name="check" size={18} color="#940106" />
                               <View style={{ flex: 1 }}>
-                                <AppText variant="caption" style={{ fontWeight: '700', color: '#065F46' }}>Step 5: Agreement Completed</AppText>
-                                <AppText variant="caption" color="#064E3B">
+                                <AppText variant="caption" style={{ fontWeight: '700', color: '#940106' }}>Step 5: Agreement Completed</AppText>
+                                <AppText variant="caption" color="#940106">
                                   Verified and acknowledged. Ready to proceed with payment setup.
                                 </AppText>
                               </View>
@@ -3046,6 +4540,13 @@ export function MyTenancyScreen() {
                                 loading={busy}
                                 disabled={!!agreementActionId && !busy}
                               />
+                              <Button
+                                label="Download my uploaded copy"
+                                variant="ghost"
+                                onPress={() => handleDownloadAgreement(agreementId, 'uploaded', record)}
+                                loading={busy}
+                                disabled={!!agreementActionId && !busy}
+                              />
                             </>
                           ) : effectiveStatus === 'VERIFIED' ? (
                             <>
@@ -3079,6 +4580,13 @@ export function MyTenancyScreen() {
                                 label="Download original agreement"
                                 variant="outline"
                                 onPress={() => handleDownloadAgreement(agreementId, 'original', record)}
+                                loading={busy}
+                                disabled={!!agreementActionId && !busy}
+                              />
+                              <Button
+                                label="Download my uploaded copy"
+                                variant="ghost"
+                                onPress={() => handleDownloadAgreement(agreementId, 'uploaded', record)}
                                 loading={busy}
                                 disabled={!!agreementActionId && !busy}
                               />
@@ -3136,6 +4644,36 @@ export function MyTenancyScreen() {
         ) : (
           <Card style={styles.mainCard}>
             <SectionTitle title="Payment schedule" subtitle="Itemized charges and server-confirmed payment status" icon="calendar" />
+            {(() => {
+              const rawAgreementRecords = toRecords(agreements, ['agreements', 'items', 'content']).map(rec => {
+                const aid = getValue(rec, ['agreementId', 'id']);
+                const st = aid ? agreementStatuses[aid] : undefined;
+                const stRec = isRecord(unwrap(st)) ? (unwrap(st) as DataRecord) : {};
+                return { ...rec, ...stRec };
+              });
+              const agreementsLocked =
+                rawAgreementRecords.length > 0 && !areActiveAgreementsAcknowledged(rawAgreementRecords);
+              if (!agreementsLocked) return null;
+              return (
+                <View style={[styles.noticeBox, { backgroundColor: '#FFFBEB', borderColor: '#F59E0B', marginBottom: 14, flexDirection: 'column', alignItems: 'stretch' }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Icon name="alert" size={16} color="#D97706" />
+                    <AppText variant="label" color="#92400E" style={{ flex: 1 }}>
+                      Acknowledge Verified Agreement to Unlock Payments
+                    </AppText>
+                  </View>
+                  <AppText variant="caption" color="#78350F" style={{ marginTop: 4 }}>
+                    All active agreements must be verified by admin and acknowledged by you before payment actions unlock.
+                  </AppText>
+                  <Button
+                    label="Review Agreements"
+                    variant="outline"
+                    onPress={() => setActiveSection('AGREEMENTS')}
+                    style={{ marginTop: 8, borderColor: '#D97706' }}
+                  />
+                </View>
+              );
+            })()}
             {!effectiveOnboardingId ? (
               <AppText variant="caption" color={colors.muted}>
                 Payment details will appear after property management links an onboarding record to your account.
@@ -3162,35 +4700,67 @@ export function MyTenancyScreen() {
               </View>
             ) : (
               <View style={styles.recordList}>
+                {paymentsSummary && (paymentsSummary.depositPlan || paymentsSummary.leasePlan) ? (
+                  <View style={[styles.recordCard, { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' }]}>
+                    <View style={styles.recordTitleRow}>
+                      <AppText variant="label" color={colors.ink}>
+                        {paymentsSummary.leasePlan ? 'Lease Payment Plan' : 'Deposit Payment Plan'}
+                      </AppText>
+                      <View style={[styles.statusBadge, { backgroundColor: (paymentsSummary.paymentComplete || paymentsSummary.depositPaid || paymentsSummary.leasePaid) ? '#FDF2F2' : '#FEF3C7' }]}>
+                        <AppText variant="caption" color={(paymentsSummary.paymentComplete || paymentsSummary.depositPaid || paymentsSummary.leasePaid) ? '#940106' : '#B45309'} style={styles.statusText}>
+                          {paymentsSummary.paymentComplete ? 'Payment Complete' : paymentsSummary.leasePaid ? 'Lease Paid' : paymentsSummary.depositPaid ? 'Deposit Paid' : 'Pending'}
+                        </AppText>
+                      </View>
+                    </View>
+                    <DataFields record={(paymentsSummary.leasePlan ?? paymentsSummary.depositPlan ?? {})} />
+                  </View>
+                ) : null}
                 {(() => {
-                  const hasPayments = tenantPayments.length > 0 || rentPayments.length > 0;
-                  const depositComplete = tenantPayments.length > 0 && tenantPayments.every(p => {
-                    const s = p.status.toUpperCase();
-                    return s === 'PAID' || s === 'CLEARED' || s === 'COMPLETED' || s === 'SETTLED' || s === 'COLLECTED';
-                  });
-                  const rentComplete = rentPayments.length === 0 || (rentPayments as DataRecord[]).every(r => {
+                  const isLeasePaymentCase =
+                    paymentsSummary?.propertyType === 'LEASE' ||
+                    String(
+                      getValue(activeApplicationRecord ?? {}, ['tenancyType', 'propertyType', 'listingType']) ||
+                      getValue(isRecord(unwrap(onboarding)) ? (unwrap(onboarding) as DataRecord) : {}, ['tenancyType', 'propertyType', 'listingType']) ||
+                      '',
+                    ).toUpperCase() === 'LEASE';
+                  const hasPayments = tenantPayments.length > 0 || (!isLeasePaymentCase && rentPayments.length > 0);
+                  const depositComplete =
+                    Boolean(paymentsSummary?.depositPaid || paymentsSummary?.leasePaid || paymentsSummary?.paymentComplete) ||
+                    (tenantPayments.length > 0 && tenantPayments.every(p => {
+                      const s = p.status.toUpperCase();
+                      return s === 'PAID' || s === 'CLEARED' || s === 'COMPLETED' || s === 'SETTLED' || s === 'COLLECTED';
+                    }));
+                  const hasPaidRent = (rentPayments as DataRecord[]).some(r => {
                     const s = String(r.status ?? '').toUpperCase();
                     return s === 'PAID' || s === 'CLEARED' || s === 'COMPLETED' || s === 'SETTLED' || s === 'COLLECTED';
                   });
+                  const rentInitialPaid = Boolean(
+                    paymentsSummary?.raw?.rentInitialPaid === true ||
+                    hasPaidRent ||
+                    moveInStage?.eligible === true ||
+                    String(moveInStage?.status ?? '').toUpperCase() === 'READY_FOR_MOVE_IN' ||
+                    String(moveInStage?.status ?? '').toUpperCase() === 'COMPLETED',
+                  );
+                  const rentComplete = isLeasePaymentCase ? true : rentInitialPaid;
                   const allPaid = hasPayments && depositComplete && rentComplete;
 
                   if (!allPaid) return null;
 
                   return (
-                    <View style={{ backgroundColor: '#EAFBF1', borderColor: '#16834A', borderWidth: 1.5, borderRadius: 10, padding: 16, marginBottom: 16 }}>
+                    <View style={{ backgroundColor: '#FDF2F2', borderColor: '#940106', borderWidth: 1.5, borderRadius: 10, padding: 16, marginBottom: 16 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
-                        <Icon name="check" size={20} color="#16834A" />
-                        <AppText variant="h3" color="#16834A" style={{ marginLeft: 8, fontWeight: '700' }}>
-                          Deposit & First Month Rent Paid!
+                        <Icon name="check" size={20} color="#940106" />
+                        <AppText variant="h3" color="#940106" style={{ marginLeft: 8, fontWeight: '700' }}>
+                          Deposit & Initial Payments Settled!
                         </AppText>
                       </View>
-                      <AppText variant="caption" color="#166534" style={{ marginBottom: 12 }}>
+                      <AppText variant="caption" color="#940106" style={{ marginBottom: 12 }}>
                         All required payments are cleared. You are ready to move in! Proceed to Move-In & Keys to review readiness and acknowledge your keys.
                       </AppText>
                       <Button
                         label="Go to Move-In & Keys →"
                         onPress={() => setActiveSection('PROGRESS')}
-                        style={{ backgroundColor: '#16834A' }}
+                        style={{ backgroundColor: '#940106' }}
                       />
                     </View>
                   );
@@ -3201,9 +4771,9 @@ export function MyTenancyScreen() {
                       <AppText variant="label" color={colors.ink} style={styles.recordTitle}>
                         Lease Terms & Details
                       </AppText>
-                      <View style={[styles.statusBadge, { backgroundColor: '#EAFBF1' }]}>
-                        <AppText variant="caption" color="#16834A" style={styles.statusText}>
-                          Active
+                      <View style={[styles.statusBadge, { backgroundColor: '#FDF2F2' }]}>
+                        <AppText variant="caption" color="#940106" style={styles.statusText}>
+                          {String(leaseDetails.status ?? 'PAID')}
                         </AppText>
                       </View>
                     </View>
@@ -3218,18 +4788,33 @@ export function MyTenancyScreen() {
                         {leaseDetails.durationMonths ? ` (${String(leaseDetails.durationMonths)} Months)` : ''}
                       </AppText>
                     ) : null}
+                    {(leaseDetails.collectionMethod || leaseDetails.dueDate) ? (
+                      <AppText variant="caption" color={colors.muted}>
+                        {[
+                          leaseDetails.collectionMethod ? `Method: ${String(leaseDetails.collectionMethod)}` : null,
+                          leaseDetails.dueDate ? `Due: ${String(leaseDetails.dueDate)}` : null,
+                        ].filter(Boolean).join(' · ')}
+                      </AppText>
+                    ) : null}
                   </View>
                 ) : null}
                 {tenantPayments.map(payment => {
                   const paymentId = String(payment.id);
+                  const entryKey = String(payment.entryId || payment.id);
                   const paymentStatus = payment.status.toUpperCase();
-                  const isCash = String(payment.collectionMethod ?? '').toUpperCase() === 'CASH';
+                  const collectionMethod = String(payment.collectionMethod ?? '').trim().toUpperCase();
+                  const isRazorpay = collectionMethod === 'RAZORPAY';
+                  const isCash = collectionMethod === 'CASH';
                   const isPaid =
                     paymentStatus === 'PAID' ||
                     paymentStatus === 'CLEARED' ||
                     paymentStatus === 'COLLECTED' ||
                     paymentStatus === 'SETTLED';
-                  const canPay = !isCash && !isPaid && (paymentStatus === 'DUE' || paymentStatus === 'FAILED' || paymentStatus === 'PENDING');
+                  const canPay = isRazorpay && !isPaid;
+                  const hasPendingRetry =
+                    pendingVerification?.mode === 'entry' &&
+                    pendingVerification.targetId === entryKey &&
+                    !isPaid;
                   return (
                     <View key={paymentId} style={styles.recordCard}>
                       <View style={styles.recordTitleRow}>
@@ -3238,11 +4823,13 @@ export function MyTenancyScreen() {
                             {payment.description}
                           </AppText>
                           <AppText variant="caption" color={colors.primary} style={{ fontWeight: '700', marginTop: 2 }}>
-                            Payment Entry ID: #{String(payment.entryId || payment.id)}
+                            Payment Entry ID: #{entryKey}
+                            {payment.entryType ? ` · ${payment.entryType}` : ''}
+                            {payment.installmentNumber ? ` #${payment.installmentNumber}` : ''}
                           </AppText>
                         </View>
-                        <View style={[styles.statusBadge, isPaid ? { backgroundColor: '#EAFBF1' } : undefined]}>
-                          <AppText variant="caption" color={isPaid ? '#16834A' : colors.primary} style={styles.statusText}>
+                        <View style={[styles.statusBadge, isPaid ? { backgroundColor: '#FDF2F2' } : undefined]}>
+                          <AppText variant="caption" color={isPaid ? '#940106' : colors.primary} style={styles.statusText}>
                             {humanizeKey(isPaid ? 'PAID' : paymentStatus)}
                           </AppText>
                         </View>
@@ -3255,26 +4842,90 @@ export function MyTenancyScreen() {
                         {payment.dueDate ? ` · Due ${payment.dueDate}` : ''}
                       </AppText>
                       {isPaid ? (
-                        <View style={[styles.noticeBox, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0', marginTop: 8 }]}>
-                          <Icon name="check" size={14} color="#16A34A" />
+                        <View style={[styles.noticeBox, { backgroundColor: '#FDF2F2', borderColor: '#F5C2C4', marginTop: 8 }]}>
+                          <Icon name="check" size={14} color="#940106" />
                           <View style={{ flex: 1, marginLeft: 6 }}>
-                            <AppText variant="caption" color="#166534" style={{ fontWeight: '700' }}>
-                              Deposit Payment Settled
+                            <AppText variant="caption" color="#940106" style={{ fontWeight: '700' }}>
+                              Payment Settled
                             </AppText>
-                            <AppText variant="caption" color="#166534" style={{ marginTop: 2 }}>
+                            <AppText variant="caption" color="#940106" style={{ marginTop: 2 }}>
                               Payment received and verified by PMS office.
+                            </AppText>
+                            {payment.receiptReference ? (
+                              <AppText variant="caption" color="#940106" style={{ marginTop: 2 }}>
+                                Receipt Ref: {payment.receiptReference}
+                              </AppText>
+                            ) : null}
+                            {payment.paidAt ? (
+                              <AppText variant="caption" color="#940106" style={{ marginTop: 2 }}>
+                                Paid at: {payment.paidAt}
+                              </AppText>
+                            ) : null}
+                          </View>
+                        </View>
+                      ) : hasPendingRetry && pendingVerification ? (
+                        <View style={[styles.noticeBox, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A', marginTop: 8 }]}>
+                          <Icon name="alert" size={14} color="#B45309" />
+                          <View style={{ flex: 1, marginLeft: 6 }}>
+                            <AppText variant="caption" color="#92400E" style={{ fontWeight: '700' }}>
+                              Verification Pending — Retry Required
+                            </AppText>
+                            <AppText variant="caption" color="#92400E" style={{ marginTop: 2 }}>
+                              {pendingVerification.errorMessage}
+                            </AppText>
+                            <Button
+                              label="Retry Verification"
+                              onPress={() => executeVerifyPayment(pendingVerification)}
+                              loading={paymentActionId === entryKey}
+                              disabled={!!paymentActionId}
+                              style={{ marginTop: 8 }}
+                            />
+                          </View>
+                        </View>
+                      ) : canPay ? (
+                        <Button
+                          label="Pay Now (Razorpay)"
+                          onPress={() => {
+                            const rawAgreementRecs = toRecords(agreements, ['agreements', 'items', 'content']).map(rec => {
+                              const aid = getValue(rec, ['agreementId', 'id']);
+                              const st = aid ? agreementStatuses[aid] : undefined;
+                              const stRec = isRecord(unwrap(st)) ? (unwrap(st) as DataRecord) : {};
+                              return { ...rec, ...stRec };
+                            });
+                            if (rawAgreementRecs.length > 0 && !areActiveAgreementsAcknowledged(rawAgreementRecs)) {
+                              Alert.alert(
+                                'Agreements required',
+                                'Please review and acknowledge all verified agreements before making payments.',
+                              );
+                              return;
+                            }
+                            void handleStartRazorpayPayment('entry', entryKey, payment.description);
+                          }}
+                          loading={paymentActionId === entryKey}
+                          disabled={!!paymentActionId}
+                          style={{ marginTop: 8 }}
+                        />
+                      ) : isCash ? (
+                        <View style={[styles.noticeBox, { backgroundColor: '#FDF2F2', borderColor: '#F5C2C4', marginTop: 8 }]}>
+                          <Icon name="check" size={14} color="#940106" />
+                          <View style={{ flex: 1, marginLeft: 6 }}>
+                            <AppText variant="caption" color="#940106" style={{ fontWeight: '700' }}>
+                              Cash payment pending admin confirmation
+                            </AppText>
+                            <AppText variant="caption" color="#940106" style={{ marginTop: 2 }}>
+                              Pay at PMS office quoting Entry ID #{entryKey}. Receipt reference and settlement timestamp will appear once confirmed.
                             </AppText>
                           </View>
                         </View>
                       ) : (
-                        <View style={[styles.noticeBox, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0', marginTop: 8 }]}>
-                          <Icon name="check" size={14} color="#16A34A" />
+                        <View style={[styles.noticeBox, { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0', marginTop: 8 }]}>
+                          <Icon name="alert" size={14} color={colors.muted} />
                           <View style={{ flex: 1, marginLeft: 6 }}>
-                            <AppText variant="caption" color="#166534" style={{ fontWeight: '700' }}>
-                              Cash Payment (In-Office)
+                            <AppText variant="caption" color={colors.ink} style={{ fontWeight: '700' }}>
+                              Collection Method Pending
                             </AppText>
-                            <AppText variant="caption" color="#166534" style={{ marginTop: 2 }}>
-                              Please pay cash at the PMS counter quoting Entry ID #{String(payment.entryId || payment.id)}. Staff will update your payment status.
+                            <AppText variant="caption" color={colors.muted} style={{ marginTop: 2 }}>
+                              Online payment is available only when collection method is Razorpay.
                             </AppText>
                           </View>
                         </View>
@@ -3282,11 +4933,16 @@ export function MyTenancyScreen() {
                     </View>
                   );
                 })}
-                {rentPayments.length > 0 ? (
+                {paymentsSummary?.propertyType === 'LEASE' ||
+                String(
+                  getValue(activeApplicationRecord ?? {}, ['tenancyType', 'propertyType', 'listingType']) ||
+                  getValue(isRecord(unwrap(onboarding)) ? (unwrap(onboarding) as DataRecord) : {}, ['tenancyType', 'propertyType', 'listingType']) ||
+                  '',
+                ).toUpperCase() === 'LEASE' ? null : rentPayments.length > 0 ? (
                   <>
                     <AppText variant="label" color={colors.ink} style={{ marginTop: 12, marginBottom: 4 }}>Monthly Rent</AppText>
                     {(rentPayments as DataRecord[]).map((rent: DataRecord) => {
-                      const rentId = String(rent.id ?? rent.rentPaymentId ?? '');
+                      const rentId = String(rent.rentPaymentId ?? rent.id ?? '');
                       const rawRentStatus = String(rent.status ?? '').toUpperCase();
 
                       const isCashPaidInSchedule = tenantPayments.some(p => {
@@ -3302,65 +4958,105 @@ export function MyTenancyScreen() {
                         rawRentStatus === 'SETTLED' ||
                         isCashPaidInSchedule;
                       const rentStatus = rentPaid ? 'PAID' : rawRentStatus;
-                      const canPayRent = !rentPaid && ['DUE', 'OVERDUE', 'FAILED', 'PENDING'].includes(rentStatus);
                       const isCashRent = String(rent.collectionMethod ?? '').toUpperCase() === 'CASH';
+                      const canPayRent = !isCashRent && !rentPaid && ['DUE', 'OVERDUE', 'FAILED', 'PENDING'].includes(rentStatus);
+                      const hasPendingRentRetry =
+                        pendingVerification?.mode === 'rent' &&
+                        pendingVerification.targetId === rentId &&
+                        !rentPaid;
+                      const rentTitle = String(rent.description ?? rent.title ?? (rent.billingMonth ? `Rent ${rent.billingMonth}` : `Rent #${rentId}`));
                       return (
                         <View key={rentId || String(Math.random())} style={styles.recordCard}>
                           <View style={styles.recordTitleRow}>
                             <AppText variant="label" color={colors.ink} style={styles.recordTitle}>
-                              {String(rent.description ?? rent.title ?? `Rent #${rentId}`)}
+                              {rentTitle}
                             </AppText>
-                            <View style={[styles.statusBadge, rentPaid ? { backgroundColor: '#EAFBF1' } : rentStatus === 'OVERDUE' ? { backgroundColor: '#FDECEC' } : undefined]}>
-                              <AppText variant="caption" color={rentPaid ? '#16834A' : rentStatus === 'OVERDUE' ? '#B42318' : colors.primary} style={styles.statusText}>
-                                {humanizeKey(rentStatus || 'Unknown')}
+                            <View style={[styles.statusBadge, rentPaid ? { backgroundColor: '#FDF2F2' } : rentStatus === 'OVERDUE' ? { backgroundColor: '#FDECEC' } : undefined]}>
+                              <AppText variant="caption" color={rentPaid ? '#940106' : rentStatus === 'OVERDUE' ? '#B42318' : colors.primary} style={styles.statusText}>
+                                {humanizeKey(rentStatus || 'DUE')}
                               </AppText>
                             </View>
                           </View>
                           {rentId ? (
                             <AppText variant="caption" color={colors.primary} style={{ fontWeight: '600', marginTop: 2 }}>
-                              Payment Entry ID: #{rentId}
+                              Rent Payment ID: #{rentId}
                             </AppText>
                           ) : null}
                           <AppText variant="caption" color={colors.body}>
                             {`₹${Number(rent.amountDue ?? rent.amount ?? 0).toLocaleString()}`}
+                            {rent.billingMonth ? ` · ${String(rent.billingMonth)}` : ''}
                             {rent.dueDate ? ` · Due ${String(rent.dueDate)}` : ''}
                           </AppText>
+                          {rent.graceEndDate ? (
+                            <AppText variant="caption" color={colors.muted} style={{ marginTop: 2 }}>
+                              Grace ends: {String(rent.graceEndDate)}
+                            </AppText>
+                          ) : null}
                           {rentPaid ? (
-                            <View style={[styles.noticeBox, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0', marginTop: 8 }]}>
-                              <Icon name="check" size={14} color="#16A34A" />
+                            <View style={[styles.noticeBox, { backgroundColor: '#FDF2F2', borderColor: '#F5C2C4', marginTop: 8 }]}>
+                              <Icon name="check" size={14} color="#940106" />
                               <View style={{ flex: 1, marginLeft: 6 }}>
-                                <AppText variant="caption" color="#166534" style={{ fontWeight: '700' }}>
-                                  Cash Rent Payment Settled
+                                <AppText variant="caption" color="#940106" style={{ fontWeight: '700' }}>
+                                  Rent Payment Settled
                                 </AppText>
-                                <AppText variant="caption" color="#166534" style={{ marginTop: 2 }}>
-                                  Payment received and recorded by PMS office.
+                                <AppText variant="caption" color="#940106" style={{ marginTop: 2 }}>
+                                  Payment received and recorded.
                                 </AppText>
+                                {rent.paidAt ? (
+                                  <AppText variant="caption" color="#940106" style={{ marginTop: 2 }}>
+                                    Paid at: {String(rent.paidAt)}
+                                  </AppText>
+                                ) : null}
                               </View>
                             </View>
+                          ) : hasPendingRentRetry && pendingVerification ? (
+                            <View style={[styles.noticeBox, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A', marginTop: 8 }]}>
+                              <Icon name="alert" size={14} color="#B45309" />
+                              <View style={{ flex: 1, marginLeft: 6 }}>
+                                <AppText variant="caption" color="#92400E" style={{ fontWeight: '700' }}>
+                                  Verification Pending — Retry Required
+                                </AppText>
+                                <AppText variant="caption" color="#92400E" style={{ marginTop: 2 }}>
+                                  {pendingVerification.errorMessage}
+                                </AppText>
+                                <Button
+                                  label="Retry Verification"
+                                  onPress={() => executeVerifyPayment(pendingVerification)}
+                                  loading={paymentActionId === rentId}
+                                  disabled={!!paymentActionId}
+                                  style={{ marginTop: 8 }}
+                                />
+                              </View>
+                            </View>
+                          ) : canPayRent && rentId ? (
+                            <Button
+                              label="Pay Rent Online (Razorpay)"
+                              onPress={() => handleStartRazorpayPayment('rent', rentId, rentTitle)}
+                              loading={paymentActionId === rentId}
+                              disabled={!!paymentActionId}
+                              style={{ marginTop: 8 }}
+                            />
                           ) : (
                             <>
-                              <View style={[styles.noticeBox, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0', marginTop: 8 }]}>
-                                <Icon name="check" size={14} color="#16A34A" />
+                              <View style={[styles.noticeBox, { backgroundColor: '#FDF2F2', borderColor: '#F5C2C4', marginTop: 8 }]}>
+                                <Icon name="check" size={14} color="#940106" />
                                 <View style={{ flex: 1, marginLeft: 6 }}>
-                                  <AppText variant="caption" color="#166534" style={{ fontWeight: '700' }}>
+                                  <AppText variant="caption" color="#940106" style={{ fontWeight: '700' }}>
                                     Cash Rent Payment (In-Office)
                                   </AppText>
-                                  <AppText variant="caption" color="#166534" style={{ marginTop: 2 }}>
+                                  <AppText variant="caption" color="#940106" style={{ marginTop: 2 }}>
                                     Please pay cash at the PMS office quoting Rent ID #{rentId}. Staff will update your payment status.
                                   </AppText>
                                 </View>
                               </View>
                               <View style={{ marginTop: 8, flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                                 <Button
-                                  label={paymentsLoading ? 'Checking…' : '🔄 Refresh Status'}
+                                  label={paymentsLoading ? 'Checking…' : 'Refresh Status'}
                                   variant="outline"
                                   fullWidth={false}
-                                  style={{ paddingVertical: 4, paddingHorizontal: 12, borderColor: '#16834A' }}
+                                  style={{ paddingVertical: 4, paddingHorizontal: 12, borderColor: '#940106' }}
                                   onPress={() => { void loadPayments(); }}
                                 />
-                                <AppText variant="caption" color={colors.muted}>
-                                  Cash payments must be recorded by property management. Refresh status after staff confirms collection.
-                                </AppText>
                               </View>
                             </>
                           )}
@@ -3399,26 +5095,24 @@ export function MyTenancyScreen() {
                         <AppText variant="caption" color={colors.body}>
                           {`₹${configuredRentAmount.toLocaleString()}`}
                         </AppText>
-                        <View style={[styles.noticeBox, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0', marginTop: 8 }]}>
-                          <Icon name="check" size={14} color="#16A34A" />
-                          <View style={{ flex: 1, marginLeft: 6 }}>
-                            <AppText variant="caption" color="#166534" style={{ fontWeight: '700' }}>
-                              Cash Rent Payment (In-Office)
-                            </AppText>
-                            <AppText variant="caption" color="#166534" style={{ marginTop: 2 }}>
-                              Please pay ₹{configuredRentAmount.toLocaleString()} cash at the PMS office. Staff will update your payment status.
-                            </AppText>
-                          </View>
-                        </View>
                       </View>
                     </>
                   );
                 })()}
+                {paymentHistory && paymentHistory.length > 0 ? (
+                  <>
+                    <AppText variant="label" color={colors.ink} style={{ marginTop: 12, marginBottom: 4 }}>
+                      Payment History
+                    </AppText>
+                    {paymentHistory.map((item, idx) => (
+                      <View key={`pay-hist-${idx}`} style={styles.recordCard}>
+                        <DataFields record={item} />
+                      </View>
+                    ))}
+                  </>
+                ) : null}
               </View>
             )}
-            <AppText variant="caption" color={colors.muted} style={styles.message}>
-              All payments are collected in cash at the PMS office. Once received, staff will record the collection in the ledger and your status will automatically update to Paid.
-            </AppText>
             <Button
               label="Refresh payment status"
               variant="ghost"
@@ -3828,22 +5522,77 @@ export function MyTenancyScreen() {
         </Card>
       ) : null}
 
-      <Pressable
-        style={styles.backHome}
-        onPress={() => nav.navigate('Tabs', { screen: 'DashboardTab' })}
-        accessibilityRole="button"
-        accessibilityLabel="Back to Home">
-        <Icon name="home" size={18} color={colors.primary} />
-        <AppText variant="label" color={colors.primary}>Back to Home</AppText>
-      </Pressable>
+      {activeSection !== 'OVERVIEW' ? (
+        <Pressable
+          style={styles.backHome}
+          onPress={() => setActiveSection('OVERVIEW')}
+          accessibilityRole="button"
+          accessibilityLabel="Back to Tenant Hub">
+          <Icon name="arrowLeft" size={16} color="#17365D" />
+          <AppText variant="label" color="#17365D">Back to Tenant Hub</AppText>
+        </Pressable>
+      ) : hasStackHeader ? (
+        <Pressable
+          style={styles.backHome}
+          onPress={() => nav.navigate('Tabs', { screen: 'DashboardTab' })}
+          accessibilityRole="button"
+          accessibilityLabel="Back to Home">
+          <Icon name="home" size={16} color="#17365D" />
+          <AppText variant="label" color="#17365D">Back to Home</AppText>
+        </Pressable>
+      ) : null}
 
       <View style={styles.footerNote}>
         <Icon name="shield" size={15} color={colors.muted} />
         <AppText variant="caption" color={colors.muted} style={styles.footerText}>
-          KYC files are sent securely to the tenant verification APIs.
+          KYC files and payments are protected by encrypted verification APIs.
         </AppText>
       </View>
       </Screen>
+
+      <Modal
+        visible={razorpayCheckout !== null}
+        animationType="slide"
+        onRequestClose={() => setRazorpayCheckout(null)}>
+        <View style={{ flex: 1, backgroundColor: colors.white, paddingTop: insets.top, paddingBottom: insets.bottom }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+            <AppText variant="h3" color={colors.ink} style={{ flex: 1 }} numberOfLines={1}>
+              {razorpayCheckout?.description || 'Razorpay Checkout'}
+            </AppText>
+            <Pressable
+              onPress={() => setRazorpayCheckout(null)}
+              accessibilityRole="button"
+              accessibilityLabel="Close Razorpay checkout"
+              style={{ padding: 6 }}>
+              <Icon name="x" size={20} color={colors.ink} />
+            </Pressable>
+          </View>
+          {razorpayCheckout ? (
+            <WebView
+              originWhitelist={['*']}
+              source={{
+                html: buildRazorpayCheckoutHtml(
+                  razorpayCheckout.order,
+                  razorpayCheckout.description,
+                  user,
+                ),
+                baseUrl: 'https://checkout.razorpay.com',
+              }}
+              javaScriptEnabled
+              domStorageEnabled
+              startInLoadingState
+              renderLoading={() => (
+                <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                  <ActivityIndicator size="large" color={colors.primary} />
+                </View>
+              )}
+              onMessage={event => {
+                void handleRazorpayMessage(event.nativeEvent.data);
+              }}
+            />
+          ) : null}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -3851,16 +5600,58 @@ export function MyTenancyScreen() {
 const styles = StyleSheet.create({
   screenRoot: {
     flex: 1,
-    backgroundColor: colors.pageBg,
+    backgroundColor: '#F4F7FB',
   },
   fixedTopBar: {
-    backgroundColor: colors.pageBg,
+    backgroundColor: '#17365D',
     paddingHorizontal: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
+    paddingBottom: spacing.md,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
+    shadowColor: '#0F2440',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 6,
     zIndex: 10,
   },
-  header: { marginBottom: spacing.md },
+  topAppBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  subHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  backToHubPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 99,
+  },
+  backToHubText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  headerRefreshBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  header: { marginBottom: spacing.sm },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3868,45 +5659,302 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   brandDot: {
-    width: 6,
-    height: 6,
+    width: 7,
+    height: 7,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    backgroundColor: '#940106',
   },
-  eyebrow: { fontWeight: '800', letterSpacing: 0.8, fontSize: 10 },
-  title: { marginBottom: spacing.xs },
-  headerSubtitle: { fontSize: 12.5, lineHeight: 18 },
+  eyebrow: { fontWeight: '800', letterSpacing: 0.9, fontSize: 10 },
+  title: { fontWeight: '900', marginBottom: 2 },
+  headerSubtitle: { fontSize: 12, lineHeight: 16 },
   portalTabs: {
     gap: 8,
+    paddingTop: 12,
     paddingHorizontal: 2,
-    paddingBottom: spacing.sm,
-    marginBottom: spacing.sm,
+    paddingBottom: 2,
   },
   portalTab: {
-    minHeight: 32,
+    minHeight: 34,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: radius.pill,
-    backgroundColor: colors.white,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   portalTabSelected: {
-    backgroundColor: colors.primaryLight,
-    borderColor: colors.primary,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
   },
   portalTabText: { fontSize: 11.5, fontWeight: '600' },
-  portalTabTextSelected: { fontWeight: '700' },
+  portalTabTextSelected: { fontWeight: '800' },
+  hubInviteBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+    borderRadius: 18,
+    padding: 14,
+    marginBottom: spacing.md,
+  },
+  hubInviteIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#FEF3C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hubAppSwitcher: {
+    gap: 8,
+    paddingBottom: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  hubAppChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 99,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#DCE5F0',
+  },
+  hubAppChipSelected: {
+    backgroundColor: '#17365D',
+    borderColor: '#17365D',
+  },
+  hubAppChipDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#CBD5E1',
+  },
+  residencyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: '#DCE5F0',
+    marginBottom: spacing.md,
+    shadowColor: '#17365D',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  residencyCardTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  residencyTagRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
+  residencyTypeTag: {
+    backgroundColor: '#EEF4FA',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  residencyTypeTagTeal: {
+    backgroundColor: '#FDF2F2',
+  },
+  residencyTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    lineHeight: 23,
+  },
+  residencyStatusPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
+  residencyStatsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 14,
+  },
+  residencyStatBox: {
+    flex: 1,
+    backgroundColor: '#F4F7FB',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  residencyStatLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  residencyStatValue: {
+    fontSize: 12,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  journeyWrap: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#EDF2F7',
+  },
+  journeyHeader: {
+    marginBottom: 10,
+  },
+  journeyStepsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  journeyStepItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  journeyCircle: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  journeyCircleDone: {
+    backgroundColor: '#940106',
+    borderColor: '#940106',
+  },
+  journeyCircleActive: {
+    backgroundColor: '#EEF4FA',
+    borderColor: '#17365D',
+    borderWidth: 2,
+  },
+  journeyInnerDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#94A3B8',
+  },
+  nextActionBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  nextActionTeal: {
+    backgroundColor: '#FDF2F2',
+    borderColor: '#CBEAE3',
+  },
+  nextActionNavy: {
+    backgroundColor: '#EEF4FA',
+    borderColor: '#DCE5F0',
+  },
+  nextActionAmber: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  nextActionCtaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 99,
+  },
+  hubSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+    marginTop: 2,
+  },
+  hubSectionBar: {
+    width: 4,
+    height: 18,
+    borderRadius: 2,
+    backgroundColor: '#940106',
+  },
+  serviceGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 12,
+    marginBottom: spacing.md,
+  },
+  serviceTile: {
+    width: '48.2%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#DCE5F0',
+    shadowColor: '#17365D',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  serviceTileTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 12,
+    gap: 6,
+  },
+  serviceIconSquircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  serviceMicroBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 99,
+    maxWidth: '58%',
+  },
+  serviceTileTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  serviceTileSub: {
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  hubAccountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#DCE5F0',
+    marginBottom: spacing.md,
+  },
   mainCard: {
     padding: spacing.md,
     marginBottom: spacing.md,
-    borderRadius: radius.lg,
+    borderRadius: 18,
     backgroundColor: colors.white,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#DCE5F0',
     ...shadow.card,
   },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },
@@ -4057,16 +6105,16 @@ const styles = StyleSheet.create({
   },
   emptyDescription: { lineHeight: 20, marginTop: spacing.xs },
   backHome: {
-    minHeight: 48,
+    minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
     marginBottom: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.white,
+    borderRadius: 14,
+    backgroundColor: '#EEF4FA',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: '#DCE5F0',
   },
   accessCard: {
     alignItems: 'center',

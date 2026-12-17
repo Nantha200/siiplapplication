@@ -215,7 +215,7 @@ export function OwnerContactCard({
               <AppText variant="caption" color={colors.ink} numberOfLines={1} style={styles.compactOwnerName}>
                 {ownerName}
               </AppText>
-              <AppText variant="caption" color="#166534" style={styles.compactVerifiedBadge}>
+              <AppText variant="caption" color="#940106" style={styles.compactVerifiedBadge}>
                 ✓ Verified
               </AppText>
             </View>
@@ -251,8 +251,8 @@ export function OwnerContactCard({
                 {ownerName}
               </AppText>
               <View style={styles.verifiedBadge}>
-                <Icon name="check" size={10} color="#166534" />
-                <AppText variant="caption" color="#166534" style={styles.verifiedText}>
+                <Icon name="check" size={10} color="#940106" />
+                <AppText variant="caption" color="#940106" style={styles.verifiedText}>
                   Verified
                 </AppText>
               </View>
@@ -268,7 +268,7 @@ export function OwnerContactCard({
           {/* Phone Row */}
           <View style={styles.contactRow}>
             <View style={styles.contactIconCircle}>
-              <Icon name="phone" size={12} color="#166534" />
+              <Icon name="phone" size={12} color="#940106" />
             </View>
             <AppText variant="caption" color={colors.ink} style={styles.contactValue} numberOfLines={1}>
               {ownerPhone || 'Phone available on call'}
@@ -291,7 +291,7 @@ export function OwnerContactCard({
           {ownerEmail ? (
             <View style={[styles.contactRow, { marginTop: 6 }]}>
               <View style={styles.contactIconCircle}>
-                <Icon name="mail" size={12} color="#166534" />
+                <Icon name="mail" size={12} color="#940106" />
               </View>
               <AppText variant="caption" color={colors.ink} style={styles.contactValue} numberOfLines={1}>
                 {ownerEmail}
@@ -359,7 +359,7 @@ export function OwnerContactCard({
 
       {!compact ? (
         <View style={styles.quotaInfoRow}>
-          <AppText variant="caption" color="#15803D" style={styles.quotaInfoText}>
+          <AppText variant="caption" color="#940106" style={styles.quotaInfoText}>
             ✓ Verified owner contact available
           </AppText>
         </View>
@@ -438,7 +438,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   modalPrimaryBtn: {
-    backgroundColor: '#730000',
+    backgroundColor: '#17365D',
     borderRadius: 12,
     paddingVertical: 12,
     paddingHorizontal: 16,
@@ -453,9 +453,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   modalSecondaryBtn: {
-    backgroundColor: '#FFF5F5',
+    backgroundColor: '#EEF4FA',
     borderWidth: 1,
-    borderColor: '#FECDD3',
+    borderColor: '#DCE5F0',
     borderRadius: 12,
     paddingVertical: 11,
     paddingHorizontal: 16,
@@ -467,7 +467,7 @@ const styles = StyleSheet.create({
   modalSecondaryBtnText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#730000',
+    color: '#17365D',
   },
   modalCloseLink: {
     paddingVertical: 6,
@@ -521,9 +521,9 @@ const styles = StyleSheet.create({
     padding: 6,
     marginTop: 6,
     marginBottom: 0,
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#FDF2F2',
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: '#F5C2C4',
     borderRadius: 10,
   },
   compactUnlockedRow: {
@@ -535,16 +535,16 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#86EFAC',
+    borderColor: '#F5C2C4',
   },
   compactAvatarText: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#166534',
+    color: '#940106',
   },
   compactOwnerName: {
     fontSize: 11,
@@ -558,7 +558,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: '#15803D',
+    backgroundColor: '#940106',
     paddingVertical: 4,
     paddingHorizontal: 8,
     borderRadius: radius.pill,
@@ -573,9 +573,9 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   containerUnlocked: {
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#FDF2F2',
     borderWidth: 1,
-    borderColor: '#BBF7D0',
+    borderColor: '#F5C2C4',
   },
 
   // Locked State Styles
@@ -641,22 +641,22 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#BBF7D0',
+    borderBottomColor: '#F5C2C4',
     marginBottom: 8,
   },
   ownerAvatar: {
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#86EFAC',
+    borderColor: '#F5C2C4',
   },
   avatarInitial: {
     fontWeight: '800',
-    color: '#166534',
+    color: '#940106',
     fontSize: 14,
   },
   ownerInfoCol: {
@@ -675,7 +675,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: radius.pill,
@@ -700,13 +700,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#DCFCE7',
+    borderColor: '#FDF2F2',
   },
   contactIconCircle: {
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#FDF2F2',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -719,7 +719,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#15803D',
+    backgroundColor: '#940106',
     paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: radius.pill,

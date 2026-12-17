@@ -918,7 +918,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEE2E2',
   },
   statusCompleted: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
   },
   statusText: {
     fontSize: 10,

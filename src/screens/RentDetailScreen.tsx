@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   Keyboard,
   KeyboardAvoidingView,
   Linking,
@@ -18,6 +19,14 @@ import type { RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { sessionStore } from '../api/auth';
+import {
+  endPropertyViewActivity,
+  heartbeatPropertyViewActivity,
+  heartbeatVisitModal,
+  recordVisitModalEvent,
+  startPropertyViewActivity,
+  startVisitModal,
+} from '../api/customerActivity';
 import { buildBookingRequestEnquiry, createEnquiry } from '../api/enquiries';
 import { getRentalDetails, rentMediaUrl } from '../api/rent';
 import { AppText, Button, Card, ErrorView, Icon, type IconName, LoadingView, NetworkBanner, OwnerContactCard, RemoteImage, Screen, TextField, WatchlistHeartButton } from '../components';
@@ -26,7 +35,7 @@ import { colors, radius, shadow, spacing, useThemeContext } from '../theme';
 import type { RentMediaItem, RentProperty } from '../types/api';
 import type { RootStackParamList } from '../types/navigation';
 import { formatCurrency, formatSqft } from '../utils/format';
-import { telUrl } from '../utils/links';
+import { mapsUrl, telUrl } from '../utils/links';
 import { isVideoMedia } from '../utils/media';
 import { FieldErrors, validateBookingRequest } from '../utils/validation';
 import { networkManager } from '../utils/network';
@@ -179,6 +188,101 @@ export function RentDetailScreen() {
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
   const [bookingSuccess, setBookingSuccess] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
+  const propertyViewSessionRef = useRef<number | string | null>(null);
+  const visitModalSessionRef = useRef<number | string | null>(null);
+
+  useEffect(() => {
+    if (!showBookingModal || id == null) return;
+
+    let active = true;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+
+    const startModalTracking = async () => {
+      try {
+        const sessionId = await startVisitModal({
+          propertyId: id,
+          propertyType: listingType,
+          modalType: 'RESERVE_PROPERTY',
+          source: 'PROPERTY_DETAILS',
+        });
+        if (!active) return;
+        visitModalSessionRef.current = sessionId;
+        await recordVisitModalEvent(sessionId, {
+          eventType: 'MODAL_OPENED',
+          eventDetails: { propertyId: id, modalType: 'RESERVE_PROPERTY' },
+        });
+      } catch {
+        // Activity tracking must not block the reservation modal.
+      }
+    };
+
+    void startModalTracking();
+    heartbeat = setInterval(() => {
+      const sessionId = visitModalSessionRef.current;
+      if (AppState.currentState === 'active' && sessionId != null) {
+        void heartbeatVisitModal(sessionId).catch(() => {});
+      }
+    }, 30000);
+
+    return () => {
+      active = false;
+      if (heartbeat) clearInterval(heartbeat);
+      visitModalSessionRef.current = null;
+    };
+  }, [showBookingModal, id, listingType]);
+
+  useEffect(() => {
+    if (id == null) return;
+
+    let active = true;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+
+    const startTracking = async () => {
+      try {
+        const sessionId = await startPropertyViewActivity({
+          propertyId: id,
+          propertyType: listingType,
+          source: 'PROPERTY_DETAILS',
+        });
+        if (!active) {
+          await endPropertyViewActivity(sessionId);
+          return;
+        }
+        propertyViewSessionRef.current = sessionId;
+      } catch {
+        // Activity tracking must not block property details.
+      }
+    };
+
+    void startTracking();
+    heartbeat = setInterval(() => {
+      const sessionId = propertyViewSessionRef.current;
+      if (AppState.currentState === 'active' && sessionId != null) {
+        void heartbeatPropertyViewActivity(sessionId).catch(() => {});
+      }
+    }, 30000);
+
+    const subscription = AppState.addEventListener('change', state => {
+      const sessionId = propertyViewSessionRef.current;
+      if (state !== 'active' && sessionId != null) {
+        void endPropertyViewActivity(sessionId).catch(() => {});
+        propertyViewSessionRef.current = null;
+      } else if (state === 'active' && propertyViewSessionRef.current == null) {
+        void startTracking();
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.remove();
+      if (heartbeat) clearInterval(heartbeat);
+      const sessionId = propertyViewSessionRef.current;
+      if (sessionId != null) {
+        void endPropertyViewActivity(sessionId).catch(() => {});
+        propertyViewSessionRef.current = null;
+      }
+    };
+  }, [id, listingType]);
 
   const loadData = async () => {
     try {
@@ -270,6 +374,18 @@ export function RentDetailScreen() {
       });
 
       await createEnquiry(payload);
+      const visitModalSessionId = visitModalSessionRef.current;
+      if (visitModalSessionId != null) {
+        void recordVisitModalEvent(visitModalSessionId, {
+          eventType: 'RESERVATION_SUBMITTED',
+          eventDetails: {
+            propertyId: id,
+            listingType,
+            moveInDate: bookingForm.moveInDate,
+            tenantCount: bookingForm.tenantCount,
+          },
+        }).catch(() => {});
+      }
       setBookingSuccess(true);
     } catch (e: any) {
       setBookingError(
@@ -791,12 +907,34 @@ export function RentDetailScreen() {
                   {titleStr}
                 </AppText>
 
-                <View style={styles.locRow}>
+                <Pressable
+                  style={styles.locRow}
+                  onPress={() => {
+                    const directMapUrl =
+                      typeof property.mapUrl === 'string'
+                        ? property.mapUrl
+                        : typeof property.locationUrl === 'string'
+                        ? property.locationUrl
+                        : undefined;
+                    const latitude = property.latitude;
+                    const longitude = property.longitude;
+                    const coordinateUrl =
+                      latitude != null && longitude != null
+                        ? mapsUrl(`${latitude},${longitude}`)
+                        : mapsUrl(locationStr);
+                    void Linking.openURL(directMapUrl || coordinateUrl).catch(() => {});
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ${locationStr} on map`}
+                >
                   <Icon name="mapPin" size={16} color={colors.primary} />
                   <AppText variant="body" color={colors.body} style={styles.locationText}>
                     {locationStr}
                   </AppText>
-                </View>
+                  <AppText variant="caption" color={colors.primary} style={{ marginLeft: 6, fontWeight: '700' }}>
+                    Map
+                  </AppText>
+                </Pressable>
 
                 {/* Quick Specs Overview Card */}
                 <Card style={styles.specsCard}>
@@ -1062,7 +1200,7 @@ export function RentDetailScreen() {
                   />
                 </View>
 
-                {/* Direct SIIPL Assistance Card */}
+                {/* Direct InfoNest assistance */}
                 <Card style={styles.assistanceCard}>
                   <View style={styles.assistRow}>
                     <View style={styles.assistIconCircle}>
@@ -1073,14 +1211,14 @@ export function RentDetailScreen() {
                         Need immediate assistance?
                       </AppText>
                       <AppText variant="caption" color={colors.muted}>
-                        Speak directly with a SIIPL leasing advisor.
+                        Speak directly with an InfoNest leasing advisor.
                       </AppText>
                     </View>
                     <Pressable
                       style={styles.assistCallBtn}
                       onPress={handleCall}
                       accessibilityRole="button"
-                      accessibilityLabel="Call SIIPL directly">
+                      accessibilityLabel="Call InfoNest directly">
                       <AppText variant="caption" color={colors.white} style={styles.assistCallText}>
                         Call Now
                       </AppText>
@@ -1222,11 +1360,11 @@ export function RentDetailScreen() {
                   <AppText variant="h2" color={colors.primary} align="center">
                     Submitted Successfully!
                   </AppText>
-                  <AppText variant="label" color="#166534" align="center" style={{ marginTop: 4, fontWeight: '700' }}>
+                  <AppText variant="label" color="#940106" align="center" style={{ marginTop: 4, fontWeight: '700' }}>
                     {isLease ? 'Lease Reservation Submitted Successfully!' : 'Rental Reservation Submitted Successfully!'}
                   </AppText>
                   <AppText variant="body" color={colors.body} align="center" style={styles.honestNoteText}>
-                    Your property reservation request has been submitted to the SIIPL leasing desk. Our local advisor will contact you to verify unit availability, lease terms, and arrange an in-person viewing.
+                    Your property reservation request has been submitted to the InfoNest leasing desk. Our local advisor will contact you to verify unit availability, lease terms, and arrange an in-person viewing.
                   </AppText>
                   <View style={styles.propertySummaryPill}>
                     <AppText variant="caption" color={colors.muted}>
@@ -2025,7 +2163,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: spacing.md,

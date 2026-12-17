@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   getMyNotifications,
   getUnreadNotificationCount,
@@ -31,7 +32,9 @@ import { colors, radius, spacing } from '../theme';
 import type { RootStackParamList } from '../types/navigation';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
-const notificationColor = '#7A1B2E';
+const BRAND_NAVY = '#17365D';
+const BRAND_TEAL = '#940106';
+const BRAND_TEAL_DARK = '#940106';
 
 export type NotificationFilterTab = 'ALL' | 'UNREAD' | 'VISITS' | 'TENANCY';
 
@@ -105,9 +108,9 @@ function getCategoryMeta(item: CustomerNotification) {
     return {
       label: 'Agreement',
       icon: 'fileText' as const,
-      color: '#059669',
-      bg: '#ECFDF5',
-      borderColor: '#A7F3D0',
+      color: '#940106',
+      bg: '#FDF2F2',
+      borderColor: '#F5C2C4',
       actionPrompt: 'View Agreement',
     };
   }
@@ -116,9 +119,9 @@ function getCategoryMeta(item: CustomerNotification) {
     return {
       label: 'Payment',
       icon: 'receipt' as const,
-      color: '#0D9488',
+      color: '#940106',
       bg: '#F0FDFA',
-      borderColor: '#99F6E4',
+      borderColor: '#F5C2C4',
       actionPrompt: 'View Payment',
     };
   }
@@ -145,6 +148,7 @@ function getCategoryMeta(item: CustomerNotification) {
 }
 
 export function NotificationScreen() {
+  const insets = useSafeAreaInsets();
   const nav = useNavigation<Nav>();
   const [notifications, setNotifications] = useState<CustomerNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -307,7 +311,11 @@ export function NotificationScreen() {
       ) {
         nav.navigate('AdminApplications');
       } else if (action === '/tenant-applications' && type.includes('INVITATION')) {
-        nav.navigate('AdminInvitations');
+        if (userRole === 'ADMIN' || userRole === 'PMS_ADMIN') {
+          nav.navigate('AdminInvitations');
+        } else {
+          nav.navigate('AdminApplications');
+        }
       } else if (action === '/tenant-applications' && !invitationId && !invitationToken) {
         nav.navigate('AdminApplications');
       } else if (action === '/rent' || action === '/rent/properties') {
@@ -354,7 +362,7 @@ export function NotificationScreen() {
     ) {
       nav.navigate('MyTenancy', { section: 'APPLICATION', applicationId: targetApplicationId, preferLatest: true });
     } else if (action === '/rent' || action === '/rent/properties') {
-      nav.navigate('Tabs', { screen: 'RentTab' });
+      nav.navigate('Tabs', { screen: 'LeaseTab' });
     } else if (action === '/lease' || action === '/lease/properties') {
       nav.navigate('Tabs', { screen: 'LeaseTab' });
     } else if (action === '/my-visits' || type.includes('VISIT')) {
@@ -487,310 +495,316 @@ export function NotificationScreen() {
   }
 
   return (
-    <Screen scroll={false} padded={false}>
-      {/* Top Header Card */}
-      <View style={styles.topHeader}>
-        <View style={styles.topHeaderRow}>
-          <View style={styles.topTitleGroup}>
-            {nav.canGoBack() ? (
-              <Pressable
-                onPress={() => nav.goBack()}
-                hitSlop={8}
-                style={styles.backButton}
-                accessibilityRole="button"
-                accessibilityLabel="Go back">
-                <Icon name="arrowLeft" size={20} color="#0F172A" />
-              </Pressable>
-            ) : (
+    <View style={styles.screenRoot}>
+      <Screen scroll={false} padded={false}>
+        {/* InfoNest Navy Activity Bar & Filters */}
+        <View style={styles.topHeader}>
+          <View style={styles.topHeaderRow}>
+            <View style={styles.topTitleGroup}>
               <View style={styles.headerIconCircle}>
-                <Icon name="bell" size={18} color="#FFFFFF" />
+                <Icon name="bell" size={18} color="#940106" />
               </View>
-            )}
-            <View style={styles.titleTextWrap}>
-              <View style={styles.titleWithBadge}>
-                <AppText variant="h3" color="#0F172A" style={styles.headerTitle}>
-                  Notifications
+              <View style={styles.titleTextWrap}>
+                <View style={styles.titleWithBadge}>
+                  <AppText variant="label" color="#FFFFFF" style={styles.headerTitle}>
+                    Activity Center
+                  </AppText>
+                  {unreadCount > 0 ? (
+                    <View style={styles.unreadChip}>
+                      <View style={styles.unreadChipDot} />
+                      <AppText style={styles.unreadChipText}>
+                        {unreadCount} unread
+                      </AppText>
+                    </View>
+                  ) : (
+                    <View style={styles.caughtUpChip}>
+                      <AppText style={styles.caughtUpText}>Caught up</AppText>
+                    </View>
+                  )}
+                </View>
+                <AppText variant="caption" color="#CBD5E1" numberOfLines={1} style={styles.headerSubtitle}>
+                  Visits, invitations, KYC & payment updates
                 </AppText>
-                {unreadCount > 0 ? (
-                  <View style={styles.unreadChip}>
-                    <View style={styles.unreadChipDot} />
-                    <AppText style={styles.unreadChipText}>
-                      {unreadCount} new
-                    </AppText>
-                  </View>
-                ) : null}
               </View>
-              <AppText variant="caption" color="#64748B" numberOfLines={2} style={styles.headerSubtitle}>
-                Stay updated on visits, invitations & alerts
-              </AppText>
             </View>
+
+            {/* Mark All Read Button */}
+            <Pressable
+              onPress={handleMarkAllRead}
+              disabled={markingAllRead || unreadCount === 0}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.markAllButton,
+                (unreadCount === 0 || markingAllRead) && styles.markAllButtonDisabled,
+                pressed && styles.markAllButtonPressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Mark all notifications as read">
+              <Icon
+                name="check"
+                size={13}
+                color={unreadCount > 0 && !markingAllRead ? '#17365D' : '#94A3B8'}
+              />
+              <AppText
+                style={[
+                  styles.markAllText,
+                  (unreadCount === 0 || markingAllRead) && styles.markAllTextDisabled,
+                ]}>
+                {markingAllRead ? 'Marking…' : 'Mark all read'}
+              </AppText>
+            </Pressable>
           </View>
 
-          {/* Mark All Read Button */}
-          <Pressable
-            onPress={handleMarkAllRead}
-            disabled={markingAllRead || unreadCount === 0}
-            hitSlop={8}
-            style={({ pressed }) => [
-              styles.markAllButton,
-              (unreadCount === 0 || markingAllRead) && styles.markAllButtonDisabled,
-              pressed && styles.markAllButtonPressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Mark all notifications as read">
-            <Icon
-              name="check"
-              size={13}
-              color={unreadCount > 0 && !markingAllRead ? notificationColor : '#94A3B8'}
-            />
-            <AppText
-              style={[
-                styles.markAllText,
-                (unreadCount === 0 || markingAllRead) && styles.markAllTextDisabled,
-              ]}>
-              {markingAllRead ? 'Marking...' : 'Mark all read'}
-            </AppText>
-          </Pressable>
-        </View>
-
-        {/* Filter Pills */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterBar}
-          style={styles.filterScrollView}>
-          <Pressable
-            onPress={() => setActiveTab('ALL')}
-            style={[styles.filterChip, activeTab === 'ALL' && styles.filterChipActive]}
-            accessibilityRole="button"
-            accessibilityLabel={`All notifications, count ${tabCounts.ALL}`}>
-            <AppText style={[styles.filterText, activeTab === 'ALL' && styles.filterTextActive]}>
-              All
-            </AppText>
-            <View style={[styles.filterCountBadge, activeTab === 'ALL' && styles.filterCountBadgeActive]}>
-              <AppText style={[styles.filterCountText, activeTab === 'ALL' && styles.filterCountTextActive]}>
-                {tabCounts.ALL}
+          {/* Filter Pills */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterBar}
+            style={styles.filterScrollView}>
+            <Pressable
+              onPress={() => setActiveTab('ALL')}
+              style={[styles.filterChip, activeTab === 'ALL' && styles.filterChipActive]}
+              accessibilityRole="button"
+              accessibilityLabel={`All notifications, count ${tabCounts.ALL}`}>
+              <AppText style={[styles.filterText, activeTab === 'ALL' && styles.filterTextActive]}>
+                All
               </AppText>
-            </View>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setActiveTab('UNREAD')}
-            style={[styles.filterChip, activeTab === 'UNREAD' && styles.filterChipActive]}
-            accessibilityRole="button"
-            accessibilityLabel={`Unread notifications, count ${tabCounts.UNREAD}`}>
-            <AppText style={[styles.filterText, activeTab === 'UNREAD' && styles.filterTextActive]}>
-              Unread
-            </AppText>
-            {tabCounts.UNREAD > 0 ? (
-              <View style={[styles.filterCountBadge, styles.filterUnreadBadge, activeTab === 'UNREAD' && styles.filterCountBadgeActive]}>
-                <AppText style={[styles.filterCountText, styles.filterUnreadBadgeText, activeTab === 'UNREAD' && styles.filterCountTextActive]}>
-                  {tabCounts.UNREAD}
+              <View style={[styles.filterCountBadge, activeTab === 'ALL' && styles.filterCountBadgeActive]}>
+                <AppText style={[styles.filterCountText, activeTab === 'ALL' && styles.filterCountTextActive]}>
+                  {tabCounts.ALL}
                 </AppText>
               </View>
-            ) : null}
-          </Pressable>
+            </Pressable>
 
-          <Pressable
-            onPress={() => setActiveTab('VISITS')}
-            style={[styles.filterChip, activeTab === 'VISITS' && styles.filterChipActive]}
-            accessibilityRole="button"
-            accessibilityLabel={`Visits notifications, count ${tabCounts.VISITS}`}>
-            <AppText style={[styles.filterText, activeTab === 'VISITS' && styles.filterTextActive]}>
-              Visits
-            </AppText>
-            {tabCounts.VISITS > 0 ? (
-              <View style={[styles.filterCountBadge, activeTab === 'VISITS' && styles.filterCountBadgeActive]}>
-                <AppText style={[styles.filterCountText, activeTab === 'VISITS' && styles.filterCountTextActive]}>
-                  {tabCounts.VISITS}
-                </AppText>
-              </View>
-            ) : null}
-          </Pressable>
+            <Pressable
+              onPress={() => setActiveTab('UNREAD')}
+              style={[styles.filterChip, activeTab === 'UNREAD' && styles.filterChipActive]}
+              accessibilityRole="button"
+              accessibilityLabel={`Unread notifications, count ${tabCounts.UNREAD}`}>
+              <AppText style={[styles.filterText, activeTab === 'UNREAD' && styles.filterTextActive]}>
+                Unread
+              </AppText>
+              {tabCounts.UNREAD > 0 ? (
+                <View style={[styles.filterCountBadge, styles.filterUnreadBadge, activeTab === 'UNREAD' && styles.filterCountBadgeActive]}>
+                  <AppText style={[styles.filterCountText, styles.filterUnreadBadgeText, activeTab === 'UNREAD' && styles.filterCountTextActive]}>
+                    {tabCounts.UNREAD}
+                  </AppText>
+                </View>
+              ) : null}
+            </Pressable>
 
-          <Pressable
-            onPress={() => setActiveTab('TENANCY')}
-            style={[styles.filterChip, activeTab === 'TENANCY' && styles.filterChipActive]}
-            accessibilityRole="button"
-            accessibilityLabel={`Tenancy notifications, count ${tabCounts.TENANCY}`}>
-            <AppText style={[styles.filterText, activeTab === 'TENANCY' && styles.filterTextActive]}>
-              Tenancy & Offers
-            </AppText>
-            {tabCounts.TENANCY > 0 ? (
-              <View style={[styles.filterCountBadge, activeTab === 'TENANCY' && styles.filterCountBadgeActive]}>
-                <AppText style={[styles.filterCountText, activeTab === 'TENANCY' && styles.filterCountTextActive]}>
-                  {tabCounts.TENANCY}
-                </AppText>
-              </View>
-            ) : null}
-          </Pressable>
-        </ScrollView>
-      </View>
+            <Pressable
+              onPress={() => setActiveTab('VISITS')}
+              style={[styles.filterChip, activeTab === 'VISITS' && styles.filterChipActive]}
+              accessibilityRole="button"
+              accessibilityLabel={`Visits notifications, count ${tabCounts.VISITS}`}>
+              <AppText style={[styles.filterText, activeTab === 'VISITS' && styles.filterTextActive]}>
+                Visits
+              </AppText>
+              {tabCounts.VISITS > 0 ? (
+                <View style={[styles.filterCountBadge, activeTab === 'VISITS' && styles.filterCountBadgeActive]}>
+                  <AppText style={[styles.filterCountText, activeTab === 'VISITS' && styles.filterCountTextActive]}>
+                    {tabCounts.VISITS}
+                  </AppText>
+                </View>
+              ) : null}
+            </Pressable>
 
-      {actionError ? (
-        <View style={styles.errorBanner}>
-          <Icon name="alert" size={14} color={colors.error} />
-          <AppText variant="caption" color={colors.error} style={styles.actionErrorText}>
-            {actionError}
-          </AppText>
+            <Pressable
+              onPress={() => setActiveTab('TENANCY')}
+              style={[styles.filterChip, activeTab === 'TENANCY' && styles.filterChipActive]}
+              accessibilityRole="button"
+              accessibilityLabel={`Tenancy notifications, count ${tabCounts.TENANCY}`}>
+              <AppText style={[styles.filterText, activeTab === 'TENANCY' && styles.filterTextActive]}>
+                Tenancy & Offers
+              </AppText>
+              {tabCounts.TENANCY > 0 ? (
+                <View style={[styles.filterCountBadge, activeTab === 'TENANCY' && styles.filterCountBadgeActive]}>
+                  <AppText style={[styles.filterCountText, activeTab === 'TENANCY' && styles.filterCountTextActive]}>
+                    {tabCounts.TENANCY}
+                  </AppText>
+                </View>
+              ) : null}
+            </Pressable>
+          </ScrollView>
         </View>
-      ) : null}
 
-      <FlatList
-        data={filteredNotifications}
-        keyExtractor={item => String(item.id)}
-        contentContainerStyle={styles.listContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => loadFirstPage(true)}
-            tintColor={colors.primary}
-            colors={[colors.primary]}
-          />
-        }
-        onEndReached={() => {
-          if (hasNext) handleLoadMore().catch(() => undefined);
-        }}
-        onEndReachedThreshold={0.4}
-        ListEmptyComponent={
-          <EmptyView
-            title={
-              activeTab === 'UNREAD'
-                ? 'No Unread Notifications'
-                : activeTab === 'VISITS'
-                  ? 'No Visit Notifications'
-                  : activeTab === 'TENANCY'
-                    ? 'No Tenancy Updates'
-                    : 'No Notifications'
-            }
-            message={
-              activeTab === 'UNREAD'
-                ? "You're all caught up! There are no unread notifications."
-                : activeTab === 'VISITS'
-                  ? 'Notifications regarding your property visits and feedback will appear here.'
-                  : activeTab === 'TENANCY'
-                    ? 'Tenant invitations, KYC updates, and lease agreements will appear here.'
-                    : 'Account updates, site visits, and application alerts will appear here.'
-            }
-            icon="bell"
-          />
-        }
-        ListFooterComponent={
-          loadingMore ? <LoadingView label="Loading more notifications..." /> : undefined
-        }
-        renderItem={({ item }) => {
-          const meta = getCategoryMeta(item);
-          const relativeTime = formatNotificationRelativeTime(item.createdAt);
+        {actionError ? (
+          <View style={styles.errorBanner}>
+            <Icon name="alert" size={14} color={colors.error} />
+            <AppText variant="caption" color={colors.error} style={styles.actionErrorText}>
+              {actionError}
+            </AppText>
+          </View>
+        ) : null}
 
-          return (
-            <View style={styles.itemWrapper}>
-              <Pressable
-                onPress={() => handlePressItem(item)}
-                style={({ pressed }) => [
-                  styles.itemPressable,
-                  pressed && styles.itemPressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={`${item.title}, ${relativeTime}, ${item.read ? 'read' : 'unread'}`}>
-                <Card
-                  style={[
-                    styles.notifCard,
-                    !item.read ? styles.unreadCard : styles.readCard,
-                  ]}>
-                  <View style={styles.cardHeaderRow}>
-                    {/* Left Icon with tinted background */}
-                    <View style={[styles.iconWrap, { backgroundColor: meta.bg }]}>
-                      <Icon name={meta.icon} size={18} color={meta.color} />
-                    </View>
+        <FlatList
+          data={filteredNotifications}
+          keyExtractor={item => String(item.id)}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: Math.max(insets.bottom + 24, spacing.xxl) },
+          ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadFirstPage(true)}
+              tintColor={BRAND_NAVY}
+              colors={[BRAND_NAVY]}
+            />
+          }
+          onEndReached={() => {
+            if (hasNext) handleLoadMore().catch(() => undefined);
+          }}
+          onEndReachedThreshold={0.4}
+          ListEmptyComponent={
+            <EmptyView
+              title={
+                activeTab === 'UNREAD'
+                  ? 'No Unread Notifications'
+                  : activeTab === 'VISITS'
+                    ? 'No Visit Notifications'
+                    : activeTab === 'TENANCY'
+                      ? 'No Tenancy Updates'
+                      : 'No Notifications'
+              }
+              message={
+                activeTab === 'UNREAD'
+                  ? "You're all caught up! There are no unread notifications."
+                  : activeTab === 'VISITS'
+                    ? 'Notifications regarding your property visits and feedback will appear here.'
+                    : activeTab === 'TENANCY'
+                      ? 'Tenant invitations, KYC updates, and lease agreements will appear here.'
+                      : 'Account updates, site visits, and application alerts will appear here.'
+              }
+              icon="bell"
+            />
+          }
+          ListFooterComponent={
+            loadingMore ? <LoadingView label="Loading more notifications..." /> : undefined
+          }
+          renderItem={({ item }) => {
+            const meta = getCategoryMeta(item);
+            const relativeTime = formatNotificationRelativeTime(item.createdAt);
 
-                    {/* Category tag & time */}
-                    <View style={styles.headerMetaCol}>
-                      <View style={styles.badgeAndTimeRow}>
-                        <View style={[styles.categoryTag, { backgroundColor: meta.bg, borderColor: meta.borderColor }]}>
-                          <AppText style={[styles.categoryTagText, { color: meta.color }]}>
-                            {meta.label.toUpperCase()}
+            return (
+              <View style={styles.itemWrapper}>
+                <Pressable
+                  onPress={() => handlePressItem(item)}
+                  style={({ pressed }) => [
+                    styles.itemPressable,
+                    pressed && styles.itemPressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.title}, ${relativeTime}, ${item.read ? 'read' : 'unread'}`}>
+                  <Card
+                    style={[
+                      styles.notifCard,
+                      !item.read ? styles.unreadCard : styles.readCard,
+                    ]}>
+                    <View style={styles.cardHeaderRow}>
+                      {/* Left Squircle Icon with tinted background */}
+                      <View style={[styles.iconWrap, { backgroundColor: meta.bg, borderColor: meta.borderColor }]}>
+                        <Icon name={meta.icon} size={18} color={meta.color} />
+                      </View>
+
+                      {/* Category tag & time */}
+                      <View style={styles.headerMetaCol}>
+                        <View style={styles.badgeAndTimeRow}>
+                          <View style={[styles.categoryTag, { backgroundColor: meta.bg, borderColor: meta.borderColor }]}>
+                            <AppText style={[styles.categoryTagText, { color: meta.color }]}>
+                              {meta.label.toUpperCase()}
+                            </AppText>
+                          </View>
+                          <AppText variant="caption" color="#94A3B8" style={styles.notifTime}>
+                            {relativeTime}
                           </AppText>
                         </View>
-                        <AppText variant="caption" color="#94A3B8" style={styles.notifTime}>
-                          {relativeTime}
+
+                        {/* Title */}
+                        <AppText
+                          variant="label"
+                          style={[styles.notifTitle, !item.read && styles.unreadTitle]}
+                          numberOfLines={2}>
+                          {item.title}
                         </AppText>
                       </View>
 
-                      {/* Title */}
-                      <AppText
-                        variant="label"
-                        style={[styles.notifTitle, !item.read && styles.unreadTitle]}
-                        numberOfLines={2}>
-                        {item.title}
-                      </AppText>
+                      {/* Unread "NEW" badge or quick mark read */}
+                      {!item.read ? (
+                        <Pressable
+                          onPress={e => {
+                            e.stopPropagation();
+                            markItemRead(item).catch(() => undefined);
+                          }}
+                          hitSlop={8}
+                          style={styles.newBadgeButton}
+                          accessibilityLabel="Mark as read">
+                          <View style={styles.unreadDot} />
+                          <AppText variant="caption" style={styles.newBadgeText}>
+                            NEW
+                          </AppText>
+                        </Pressable>
+                      ) : null}
                     </View>
 
-                    {/* Unread "NEW" badge or quick mark read */}
-                    {!item.read ? (
-                      <Pressable
-                        onPress={e => {
-                          e.stopPropagation();
-                          markItemRead(item).catch(() => undefined);
-                        }}
-                        hitSlop={8}
-                        style={styles.newBadgeButton}
-                        accessibilityLabel="Mark as read">
-                        <View style={styles.unreadDot} />
-                        <AppText variant="caption" style={styles.newBadgeText}>
-                          NEW
+                    {/* Message body */}
+                    <AppText variant="body" color="#475569" style={styles.notifMessage}>
+                      {item.message}
+                    </AppText>
+
+                    {/* Action prompt footer bar */}
+                    <View style={styles.cardFooter}>
+                      <View style={[styles.actionPromptPill, { backgroundColor: meta.bg }]}>
+                        <AppText style={[styles.actionPromptText, { color: meta.color }]}>
+                          {meta.actionPrompt}
                         </AppText>
-                      </Pressable>
-                    ) : null}
-                  </View>
-
-                  {/* Message body */}
-                  <AppText variant="body" color="#475569" style={styles.notifMessage}>
-                    {item.message}
-                  </AppText>
-
-                  {/* Action prompt footer bar */}
-                  <View style={styles.cardFooter}>
-                    <View style={styles.actionPromptGroup}>
-                      <AppText style={[styles.actionPromptText, { color: meta.color }]}>
-                        {meta.actionPrompt}
-                      </AppText>
-                      <Icon name="chevronRight" size={13} color={meta.color} />
-                    </View>
-                    {!item.read ? (
+                        <Icon name="arrowRight" size={12} color={meta.color} />
+                      </View>
                       <AppText style={styles.tapToReadHint}>
-                        Tap to open
+                        {!item.read ? 'Tap card to open' : 'Opened'}
                       </AppText>
-                    ) : null}
-                  </View>
-                </Card>
-              </Pressable>
-            </View>
-          );
-        }}
-      />
-    </Screen>
+                    </View>
+                  </Card>
+                </Pressable>
+              </View>
+            );
+          }}
+        />
+      </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screenRoot: {
+    flex: 1,
+    backgroundColor: '#F4F7FB',
+  },
   topHeader: {
-    backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    backgroundColor: BRAND_NAVY,
     paddingTop: spacing.md,
+    paddingBottom: spacing.md,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
+    shadowColor: '#0F2440',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 12,
+    elevation: 6,
   },
   topHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
   },
   topTitleGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
+    gap: 10,
     flex: 1,
     minWidth: 0,
   },
@@ -798,21 +812,13 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#F8FAFC',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
   headerIconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: notificationColor,
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -820,72 +826,79 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: spacing.xs,
+    gap: 6,
   },
   headerTitle: {
     fontWeight: '800',
-    fontSize: 18,
+    fontSize: 16,
   },
   headerSubtitle: {
-    fontSize: 11,
-    marginTop: 1,
+    fontSize: 11.5,
+    marginTop: 2,
   },
   unreadChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#FEE2E2',
+    backgroundColor: '#FDF2F2',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: radius.pill,
   },
   unreadChipDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: notificationColor,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: BRAND_TEAL,
   },
   unreadChipText: {
     fontSize: 10,
     fontWeight: '800',
-    color: notificationColor,
+    color: BRAND_TEAL_DARK,
+  },
+  caughtUpChip: {
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+  },
+  caughtUpText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#CBD5E1',
   },
   markAllButton: {
     flexDirection: 'row',
     alignItems: 'center',
     flexShrink: 0,
     gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: radius.pill,
-    backgroundColor: '#FFF1F2',
-    borderWidth: 1,
-    borderColor: '#FECDD3',
+    backgroundColor: '#FFFFFF',
   },
   markAllButtonDisabled: {
-    backgroundColor: '#F8FAFC',
-    borderColor: '#E2E8F0',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     opacity: 0.7,
   },
   markAllButtonPressed: {
-    opacity: 0.8,
+    opacity: 0.85,
   },
   markAllText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: notificationColor,
+    fontWeight: '800',
+    color: BRAND_NAVY,
   },
   markAllTextDisabled: {
-    color: '#94A3B8',
+    color: '#CBD5E1',
   },
   filterScrollView: {
-    marginTop: spacing.xs,
+    marginTop: 4,
   },
   filterBar: {
     flexDirection: 'row',
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    gap: 8,
   },
   filterChip: {
     flexDirection: 'row',
@@ -894,51 +907,51 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: radius.pill,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   filterChipActive: {
-    backgroundColor: notificationColor,
-    borderColor: notificationColor,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
   },
   filterText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#475569',
+    fontWeight: '700',
+    color: '#E2E8F0',
   },
   filterTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
+    color: BRAND_NAVY,
+    fontWeight: '800',
   },
   filterCountBadge: {
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: radius.pill,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
   },
   filterCountBadgeActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    backgroundColor: '#EEF4FA',
   },
   filterCountText: {
     fontSize: 10,
-    fontWeight: '700',
-    color: '#475569',
-  },
-  filterCountTextActive: {
+    fontWeight: '800',
     color: '#FFFFFF',
   },
+  filterCountTextActive: {
+    color: BRAND_NAVY,
+  },
   filterUnreadBadge: {
-    backgroundColor: '#FEE2E2',
+    backgroundColor: BRAND_TEAL,
   },
   filterUnreadBadgeText: {
-    color: notificationColor,
+    color: '#FFFFFF',
   },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     backgroundColor: '#FEF2F2',
     borderBottomWidth: 1,
@@ -949,14 +962,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listContent: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
-    paddingBottom: spacing.xxl,
     flexGrow: 1,
+    backgroundColor: '#F4F7FB',
   },
   itemWrapper: {
     width: '100%',
-    marginBottom: spacing.sm,
+    marginBottom: 12,
   },
   itemPressable: {
     width: '100%',
@@ -966,38 +979,39 @@ const styles = StyleSheet.create({
     transform: [{ scale: 0.995 }],
   },
   notifCard: {
-    padding: spacing.md,
-    borderRadius: radius.lg,
+    padding: 14,
+    borderRadius: 18,
   },
   readCard: {
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#DCE5F0',
     backgroundColor: '#FFFFFF',
   },
   unreadCard: {
     borderWidth: 1,
-    borderColor: '#FECDD3',
-    backgroundColor: '#FFF9F9',
+    borderColor: '#CBEAE3',
+    backgroundColor: '#FFFFFF',
     borderLeftWidth: 4,
-    borderLeftColor: notificationColor,
-    shadowColor: notificationColor,
-    shadowOffset: { width: 0, height: 2 },
+    borderLeftColor: BRAND_TEAL,
+    shadowColor: BRAND_NAVY,
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 2,
+    shadowRadius: 8,
+    elevation: 3,
   },
   cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: spacing.sm,
+    gap: 10,
   },
   iconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 2,
+    marginTop: 1,
   },
   headerMetaCol: {
     flex: 1,
@@ -1009,34 +1023,38 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   categoryTag: {
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 0.5,
+    borderRadius: 6,
+    borderWidth: 1,
   },
   categoryTagText: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '800',
-    letterSpacing: 0.4,
+    letterSpacing: 0.5,
   },
   notifTime: {
     fontSize: 11,
+    fontWeight: '600',
   },
   notifTitle: {
     fontWeight: '700',
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 14.5,
+    lineHeight: 20,
     color: '#0F172A',
   },
   unreadTitle: {
+    fontWeight: '800',
     color: '#0F172A',
   },
   newBadgeButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#FEE2E2',
-    paddingHorizontal: 7,
+    backgroundColor: '#FDF2F2',
+    borderWidth: 1,
+    borderColor: '#CBEAE3',
+    paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radius.pill,
   },
@@ -1044,12 +1062,12 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: notificationColor,
+    backgroundColor: BRAND_TEAL,
   },
   newBadgeText: {
-    fontSize: 9,
+    fontSize: 9.5,
     fontWeight: '800',
-    color: notificationColor,
+    color: BRAND_TEAL_DARK,
     letterSpacing: 0.5,
   },
   notifMessage: {
@@ -1059,26 +1077,29 @@ const styles = StyleSheet.create({
     color: '#475569',
   },
   cardFooter: {
-    marginTop: 10,
-    paddingTop: 8,
+    marginTop: 12,
+    paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: '#EDF2F7',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  actionPromptGroup: {
+  actionPromptPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
   },
   actionPromptText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 11.5,
+    fontWeight: '800',
   },
   tapToReadHint: {
     fontSize: 11,
     color: '#94A3B8',
-    fontWeight: '500',
+    fontWeight: '600',
   },
 });

@@ -40,7 +40,7 @@ export async function getRentProperties(page = 0, size = RENT_PAGE_SIZE): Promis
 export async function getLeaseProperties(page = 0, size = RENT_PAGE_SIZE): Promise<RentProperty[]> {
   const cacheKey = `lease_properties_${page}_${size}`;
   try {
-    const data = await apiGet<unknown>('/lease/properties', { params: { page, size } });
+    const data = await apiGet<unknown>('/properties/lease', { params: { page, size } });
     const rawList = extractList<Record<string, unknown>>(data);
     const available = rawList.filter(isPropertyAvailableForCustomer);
     const tagged = available.map(normalizeLeaseProperty);
@@ -88,9 +88,12 @@ function normalizeLeaseProperty(raw: Record<string, unknown>): RentProperty {
 /** GET /api/rent/properties/{id} or /api/lease/properties/{id} with offline cache fallback */
 export async function getRentalDetails(id: Id, listingType: RentListingType): Promise<RentProperty> {
   const cacheKey = `rental_detail_${listingType}_${id}`;
-  const base = listingType === 'LEASE' ? 'lease' : 'rent';
   try {
-    const raw = await apiGet<unknown>(`/${base}/properties/${id}`);
+    const raw = await apiGet<unknown>(
+      listingType === 'LEASE'
+        ? `/properties/details/${id}`
+        : `/rent/properties/${id}`,
+    );
 
     // Lease detail endpoint returns { content: {...}, success: true }
     // Rent detail endpoint returns the object directly

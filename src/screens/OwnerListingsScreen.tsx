@@ -83,7 +83,7 @@ export function OwnerListingsScreen() {
               </AppText>
             </View>
             <AppText variant="body" color={colors.body} style={styles.apiNoticeBody}>
-              The production backend does not currently expose an authenticated owner-scoped query endpoint (`GET /api/owner/properties`). In accordance with SIIPL production safety standards, we do not show simulated mock listings.
+              The production backend does not currently expose an authenticated owner-scoped query endpoint (`GET /api/owner/properties`). In accordance with InfoNest production safety standards, we do not show simulated mock listings.
             </AppText>
             <View style={styles.verificationNoteBox}>
               <Icon name="phone" size={16} color={colors.primary} />
@@ -184,7 +184,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#FDF2F2',
     alignItems: 'center',
     justifyContent: 'center',
   },

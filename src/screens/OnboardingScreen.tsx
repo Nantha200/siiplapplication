@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
   },
   dotActive: {
     width: 42,
-    backgroundColor: '#F59E0B',
+    backgroundColor: '#940106',
   },
   dotInactive: {
     width: 14,
@@ -274,7 +274,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#0F2038',
+    backgroundColor: '#17365D',
     paddingVertical: 11,
     paddingHorizontal: 22,
     borderRadius: radius.pill,
